@@ -171,6 +171,11 @@ export interface CompsFit {
   global_median_multiple: number;
   category_offset: Map<string, number>;
   category_comps: Map<string, number>;
+  /** How the fit does on the traded protocols themselves, after category offsets: the median
+   * absolute residual as a multiple, and the share of comps priced within 2x and 3x. */
+  median_abs_factor: number;
+  within_2x_pct: number;
+  within_3x_pct: number;
 }
 
 /** Everything the dashboard needs: the board, the live set, and the model it runs. */
@@ -180,7 +185,9 @@ export interface RadarData {
   floor_usd: number;
   model: ModelConstants;
   model_version: string;
-  fit: { slope: number; intercept: number; comps: number; global_median_multiple: number };
+  fit: { slope: number; intercept: number; comps: number; global_median_multiple: number; median_abs_factor: number; within_2x_pct: number; within_3x_pct: number };
+  /** The whole snapshot, accounted for: every protocol is ranked, already trading, or excluded for a stated reason. */
+  universe: { total: number; ranked: number; has_token: number; excluded: number; excluded_derivative_category: number; excluded_derivative_name: number; excluded_versioned: number };
   watchlist_size: number;
   board_size: number;
   early_size: number;
@@ -281,6 +288,8 @@ export function fitComps(snapshot: Snapshot, model: ModelConstants = MODEL): Com
     category_comps.set(category, list.length);
     category_offset.set(category, median(list) * (list.length / (list.length + model.shrink_k)));
   }
+  const adjusted = traded.map((p, i) => Math.abs(ys[i]! - (intercept + slope * xs[i]!) - (p.category === null ? 0 : category_offset.get(p.category) ?? 0)));
+  const within = (factor: number): number => Math.round((adjusted.filter((r) => r <= Math.log(factor)).length / adjusted.length) * 1000) / 10;
   return {
     slope,
     intercept,
@@ -288,6 +297,9 @@ export function fitComps(snapshot: Snapshot, model: ModelConstants = MODEL): Com
     global_median_multiple: median(traded.map((p) => p.mcap_usd! / p.tvl_usd)),
     category_offset,
     category_comps,
+    median_abs_factor: Math.round(Math.exp(median(adjusted)) * 100) / 100,
+    within_2x_pct: within(2),
+    within_3x_pct: within(3),
   };
 }
 
@@ -509,13 +521,26 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
   const fit = fitComps(snapshot, model);
   const live = liveRows(snapshot);
   const early = board.filter((r) => !snapshot.watchlist.includes(r.slug)).length;
+  const rankedSlugs = new Set(board.map((r) => r.slug));
+  let hasToken = 0;
+  let exclCat = 0;
+  let exclName = 0;
+  let exclVersioned = 0;
+  for (const p of snapshot.protocols) {
+    if (!isPreToken(p)) { hasToken += 1; continue; }
+    if (rankedSlugs.has(p.slug)) continue;
+    if (p.category !== null && DERIVATIVE_CATEGORIES.has(p.category)) exclCat += 1;
+    else if (isDerivativeProduct(p)) exclName += 1;
+    else exclVersioned += 1;
+  }
   const radar: RadarData = {
     as_of: snapshot.as_of,
     source: snapshot.source,
     floor_usd: snapshot.floor_usd,
     model,
     model_version: MODEL_VERSION,
-    fit: { slope: round4(fit.slope), intercept: round4(fit.intercept), comps: fit.comps, global_median_multiple: round4(fit.global_median_multiple) },
+    fit: { slope: round4(fit.slope), intercept: round4(fit.intercept), comps: fit.comps, global_median_multiple: round4(fit.global_median_multiple), median_abs_factor: fit.median_abs_factor, within_2x_pct: fit.within_2x_pct, within_3x_pct: fit.within_3x_pct },
+    universe: { total: snapshot.protocols.length, ranked: board.length, has_token: hasToken, excluded: exclCat + exclName + exclVersioned, excluded_derivative_category: exclCat, excluded_derivative_name: exclName, excluded_versioned: exclVersioned },
     watchlist_size: snapshot.watchlist.length,
     board_size: board.length,
     early_size: early,

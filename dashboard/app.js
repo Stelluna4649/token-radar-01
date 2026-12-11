@@ -182,6 +182,19 @@
     );
   }
 
+  function universeStrip() {
+    var u = DATA.universe;
+    if (!u) return null;
+    return el('section', { class: 'panel universe', 'aria-label': 'How the whole snapshot is accounted for' },
+      el('h2', { text: 'All ' + u.total + ' protocols in the snapshot, accounted for' }),
+      el('div', { class: 'universe-grid' },
+        el('div', null, el('b', { class: 'num', text: String(u.ranked) }), el('span', { text: ' ranked on this board: no token on record, not a product of one that trades' })),
+        el('div', null, el('b', { class: 'num', text: String(u.has_token) }), el('span', { text: ' already have a token: a market cap, a listing id or a symbol is on record, so there is nothing to predict' })),
+        el('div', null, el('b', { class: 'num', text: String(u.excluded) }), el('span', { text: ' excluded as products of another protocol: ' + u.excluded_derivative_category + ' in derivative categories (bridges, liquid staking and restaking, exchanges), ' + u.excluded_derivative_name + ' wrapped, staked or exchange products by name, ' + u.excluded_versioned + ' versioned pools of another protocol' }))
+      )
+    );
+  }
+
   function controls() {
     var categories = Array.from(new Set(DATA.rows.map(function (r) { return r.category || 'Other'; }))).sort();
     var search = el('input', { type: 'search', id: 'q', placeholder: 'Search name, category or chain', value: state.q, 'aria-label': 'Search the board' });
@@ -345,6 +358,10 @@
         el('li', { text: 'Open any row to see its own numbers: the fit line, its category offset and how many traded protocols priced it, the comps base, both multipliers and the effective multiple the ranking finally uses.' })
       ),
       el('div', { class: 'offsets' },
+        el('h3', { text: 'Does the model check out on protocols that already trade?' }),
+        el('p', { class: 'sub', text: 'The same function, run back over the ' + DATA.fit.comps + ' traded protocols it was fitted on, with their category offsets applied: the median protocol is priced within ' + DATA.fit.median_abs_factor + 'x of its actual market cap, ' + DATA.fit.within_2x_pct + '% land within 2x and ' + DATA.fit.within_3x_pct + '% within 3x. TVL and category carry real signal but far from all of it, which is why every implied value here is a ranking signal with a farm plan attached, not a price target.' })
+      ),
+      el('div', { class: 'offsets' },
         el('h3', { text: 'Category offsets in this snapshot' }),
         el('div', { class: 'offset-grid' }, catList.map(function (c) {
           return el('span', { class: 'offset-chip' },
@@ -421,6 +438,8 @@
     var shell = el('div', { class: 'shell' });
     shell.appendChild(header());
     shell.appendChild(lede());
+    var strip = universeStrip();
+    if (strip) shell.appendChild(strip);
     shell.appendChild(controls());
     shell.appendChild(state.tab === 'pre-token' ? boardTable() : liveTable());
     if (state.tab === 'pre-token') shell.appendChild(modelPanel());
