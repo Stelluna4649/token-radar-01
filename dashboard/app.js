@@ -129,7 +129,7 @@
    el('p', { class: 'cover-sub', text: 'Every snapshot protocol that records no token and is not a wrapped, staked or bridged product of one that trades. Each value is fitted in this page from the snapshot\u2019s own figures \u2014 TVL, seven-day growth and how long it has run with no token \u2014 then weighted by its 12-month launch odds. A ranking signal, not a price target.' }),      el('div', { class: 'kpis' },
     kpi(w.wf_median_factor + 'x', 'walk-forward median miss', 'fit before ' + w.split_at + ', priced blind on ' + w.comps + ' later listings (CV ' + v.cv_median_factor + 'x)'),
     kpi(o.cv_auc, 'odds AUC, cross-validated', 'on the ' + o.n + ' known-age protocols, scored by folds that never saw them'),
-    kpi(o.cv_brier, 'odds Brier, cross-validated', 'against ' + o.cv_base_brier + ' for predicting the base rate for everyone'),
+    kpi(o.cv_brier, 'odds Brier, cross-validated', 'against ' + o.cv_base_brier + ' for predicting the base rate (' + Math.round(o.base_rate * 1000) / 10 + '% launched) for everyone'),
     kpi(String(u.ranked), 'ranked on this board', 'of ' + u.total + ' snapshot protocols, accounted for below'),
     kpi(DATA.watchlist_size + ' / ' + DATA.watchlist_size, 'watchlist covered', 'the full $' + Math.round(DATA.floor_usd / 1e6) + 'M+ TVL watchlist, none missing'),
     kpi(String(verdicts.FARM), 'plans judged FARM', verdicts.MARGINAL + ' MARGINAL \u00b7 ' + verdicts.WAIT + ' WAIT \u2014 odds against each plan\u2019s gas')
@@ -218,7 +218,7 @@
    el('td', { class: 'num ' + (nh >= 0 ? 'pos' : 'neg'), text: (nh < 0 ? '-$' : '+$') + Math.abs(nh).toFixed(2) }))]);
   var deps = [100, 250, capital, 1000].filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (x, y) { return x - y; });
   var matrix = miniT(['Share \\ deposit'].concat(deps.map(function (d) { return (d === capital ? 'Plan ' : '') + fmtUsd(d); })),
-   [1, 3, 5].map(function (s) {
+   [0, 1, 3, 5].map(function (s) {
     return el('tr', null, el('th', { scope: 'row', text: s + '%' }), deps.map(function (d) {
      var v = netAt(row, d, s);
      return el('td', { class: 'num ' + (v >= 0 ? 'pos' : 'neg') + (d === capital && s === 3 ? ' hl' : ''), text: fmt2(v) });
@@ -227,7 +227,7 @@
   return [
    el('p', { class: 'mini-h', text: 'The plan, at risk' }), risk,
    el('p', { class: 'mini-h', text: 'Sensitivity \u2014 net of gas, by deposit and drop share' }), matrix,
-   sub('Modelled drop: the expected share of the launch\u2019s value at a set-aside paid pro-rata to TVL, weighted by the 12-month odds. The first table prices the plan at the middle 3% set-aside \u2014 the board\u2019s Net / hour is that net over the plan\u2019s hours; the grid reruns the same arithmetic at other deposits and set-asides, and the highlighted cell is the plan\u2019s own case.')
+   sub('Modelled drop: the expected share of the launch\u2019s value at a set-aside paid pro-rata to TVL, weighted by the 12-month odds. The first table prices the plan at the middle 3% set-aside \u2014 the board\u2019s Net / hour is that net over the plan\u2019s hours; the grid reruns the same arithmetic at other deposits and set-asides, and the highlighted cell is the plan\u2019s own case. The 0% row is the verdict\u2019s premise: no drop priced \u2014 it grades the odds against the gas alone, so its cells are the gas itself.')
   ];
  }
  function boardTable() {
@@ -277,7 +277,7 @@
   });
   return el('div', { class: 'panel' }, summary,
    el('div', { class: 'table-wrap' }, el('table', null,
-    el('caption', { class: 'sub', text: 'Pre-token protocols, strongest expected value first. Select a row for its model and farm plan. Net/hour: the plan\u2019s expected share at a 3% set-aside of the launch\u2019s value, less gas, per plan hour (the detail prints 1/3/5%).' }),
+    el('caption', { class: 'sub', text: 'Pre-token protocols, strongest expected value first. Select a row for its model and farm plan. Net/hour: the plan\u2019s expected share at a 3% set-aside of the launch\u2019s value, less gas, per plan hour (the detail prints 1/3/5%). Verdicts grade the odds against the gas alone \u2014 FARM at 30%+, MARGINAL at 15%+ \u2014 and price no drop share, so a FARM row can show a negative Net/hour.' }),
     el('thead', null, el('tr', null,
      sortHeader('implied', 'Rank'), sortHeader('name', 'Protocol'), sortHeader('tvl', 'TVL'), sortHeader('growth', '7d'), sortHeader('age', 'Age'),
      sortHeader('implied', 'Implied value'), sortHeader('odds', '12m odds'), sortHeader('expected', 'If launches'),
@@ -307,17 +307,21 @@
      term('Category launch propensity', 'the launched share of its own category, shrunk toward the base rate, the protocol itself left out', 'the base', 't-fit'),
      el('p', { class: 'mini-h', text: 'The ablation \u2014 Brier, random folds \u00b7 cohort folds; kept only if both improve' }),
      o.ablation.map(function (a) { return term(termLabels[a.term] || a.term, a.slug_brier + ' \u00b7 ' + a.cohort_brier, a.kept ? 'kept' : 'dropped', a.kept ? 't-kept' : 't-dropped'); }),
-     term('Age-cohort curve', 'the launched share of eight age bands, pooled until it never falls with age; blended under the logistic at ' + Math.round(o.blend_band_weight * 100) + '%, the weight a scan of both tests preferred', 'kept', 't-kept'),
-     el('p', { class: 'mini-h', text: 'The record behind the odds' }),
-     sub('No model in this line: of known-age protocols, the share recording a token, by years run \u2014 ' + o.record_buckets.map(function (b) { return b.label + ': ' + Math.round(b.share * 100) + '% of ' + b.n; }).join(' \u00b7 ') + '. The family split is sharper \u2014 of the ' + o.family_record.n_with + ' protocols whose brand already records a token, ' + Math.round(o.family_record.share_with * 100) + '% record one themselves, against ' + Math.round(o.family_record.share_without * 100) + '% of the rest: the strongest single fact in the snapshot about who launches.'),
-     el('p', { class: 'mini-h', text: 'Calibration, out of fold' }),
-     sub('Buckets of the ' + o.n + ' known-age protocols, each scored by a fold model that never saw them \u2014 predicted \u2192 actually launched: ' + o.calibration.map(function (c) { return Math.round(c.mean_pred * 100) + '% \u2192 ' + Math.round(c.actual * 100) + '%'; }).join(' \u00b7 ') + '. A calibrated model walks the diagonal; this one stays close to it.'),
-     sub('The blend\u2019s scores: AUC ' + o.cv_auc + ', Brier ' + o.cv_brier + ' against ' + o.cv_base_brier + ' for the base rate (logistic alone ' + o.logistic_cv_auc + ' / ' + o.logistic_cv_brier + '); with whole age cohorts held out, AUC ' + o.cohort_cv_auc + ', Brier ' + o.cohort_cv_brier + '. Without the family and chain terms: 0.749 / 0.2035 and 0.736 / 0.2100. A 24-month horizon lost its cross-check (error ' + o.horizon_check.mse_24m + ' against ' + o.horizon_check.mse_12m + ' at 12 months), so the odds are the conditional (F(age + 365) \u2212 F(age)) / (1 \u2212 F(age)), under the steady-state assumption that today\u2019s cross-section reads like one cohort\u2019s life.')
+     term('Age-cohort curve', 'the launched share of eight age bands, pooled until it never falls with age; blended under the logistic at ' + Math.round(o.blend_band_weight * 100) + '%, the weight a scan of both tests preferred', 'kept', 't-kept')
+
     ]),
-    panel('Range honesty \u2014 the bands, measured', [
-     sub('Each row\u2019s bands are the 5th to 95th percentile of ' + DATA.bootstrap.iterations + ' bootstrap replays of the fit\u2019s residuals (spread ' + DATA.bootstrap.residual_sd + ' in log space), run in Node; the fit they replay is the one this page refits at load.'),
-     sub('Measured out of fold, the bands held ' + DATA.bands_coverage.p25_75_pct + '% of the ' + DATA.bands_coverage.n + ' traded protocols\u2019 real caps inside P25\u2013P75 (exact calibration: 50%) and ' + DATA.bands_coverage.p10_90_pct + '% inside P10\u2013P90 (exact: 80%): a little narrow, printed rather than widened after the fact.')
-    ])
+    el('div', { class: 'stack' },
+     panel('Range honesty \u2014 the bands, measured', [
+      sub('Each row\u2019s bands are the 5th to 95th percentile of ' + DATA.bootstrap.iterations + ' bootstrap replays of the fit\u2019s residuals (spread ' + DATA.bootstrap.residual_sd + ' in log space), run in Node; the fit they replay is the one this page refits at load.'),
+      sub('Measured out of fold, the bands held ' + DATA.bands_coverage.p25_75_pct + '% of the ' + DATA.bands_coverage.n + ' traded protocols\u2019 real caps inside P25\u2013P75 (exact calibration: 50%) and ' + DATA.bands_coverage.p10_90_pct + '% inside P10\u2013P90 (exact: 80%): a little narrow, printed rather than widened after the fact.')
+     ]),
+     panel('Token odds \u2014 checked against the record', [
+      el('p', { class: 'mini-h', text: 'The record behind the odds' }),
+      sub('No model in this line: of known-age protocols, the share recording a token, by years run \u2014 ' + o.record_buckets.map(function (b) { return b.label + ': ' + Math.round(b.share * 100) + '% of ' + b.n; }).join(' \u00b7 ') + '. The family split is sharper \u2014 of the ' + o.family_record.n_with + ' protocols whose brand already records a token, ' + Math.round(o.family_record.share_with * 100) + '% record one themselves, against ' + Math.round(o.family_record.share_without * 100) + '% of the rest: the strongest single fact in the snapshot about who launches.'),
+      el('p', { class: 'mini-h', text: 'Calibration, out of fold' }),
+      sub('Buckets of the ' + o.n + ' known-age protocols, each scored by a fold model that never saw them \u2014 predicted \u2192 actually launched: ' + o.calibration.map(function (c) { return Math.round(c.mean_pred * 100) + '% \u2192 ' + Math.round(c.actual * 100) + '%'; }).join(' \u00b7 ') + '. A calibrated model walks the diagonal; this one stays close to it.'),
+      sub('The blend\u2019s scores: AUC ' + o.cv_auc + ', Brier ' + o.cv_brier + ' against ' + o.cv_base_brier + ' for the base rate (logistic alone ' + o.logistic_cv_auc + ' / ' + o.logistic_cv_brier + '); with whole age cohorts held out, AUC ' + o.cohort_cv_auc + ', Brier ' + o.cohort_cv_brier + '. Without the family and chain terms: 0.749 / 0.2035 and 0.736 / 0.2100. A 24-month horizon lost its cross-check (error ' + o.horizon_check.mse_24m + ' against ' + o.horizon_check.mse_12m + ' at 12 months), so the odds are the conditional (F(age + 365) \u2212 F(age)) / (1 \u2212 F(age)), under the steady-state assumption that today\u2019s cross-section reads like one cohort\u2019s life.')
+     ]))
    ),
    el('p', { class: 'sub model-foot', text: 'The fit is learned from the snapshot itself; age is the time since first listing, the best record of how long a protocol has run with no token.' })
   );
@@ -337,7 +341,7 @@
   });
   lines.push(el('div', null, el('span', { text: 'constant' }), el('b', { class: 'num', text: s2(ex.constant) })));
   var out = [el('p', { class: 'mini-h', text: 'Where the odds come from, term by term' }), el('div', { class: 'equation' }, lines),
-   sub('The parts sum to the fitted log-odds: the logistic reads ' + Math.round(ex.logistic * 100) + '%, the age-cohort curve ' + Math.round(ex.band * 100) + '%, blended ' + Math.round((1 - DATA.odds.blend_band_weight) * 100) + '/' + Math.round(DATA.odds.blend_band_weight * 100) + ' to ' + Math.round(ex.blended * 100) + '% launched by now. One year on, the same sum gives ' + Math.round(ex.blendedNext * 100) + '%, and the 12-month odds are the step between: (' + Math.round(ex.blendedNext * 100) + ' \u2212 ' + Math.round(ex.blended * 100) + ') / (100 \u2212 ' + Math.round(ex.blended * 100) + ').')];
+   sub('The parts sum to the fitted log-odds: the logistic reads ' + Math.round(ex.logistic * 100) + '%, the age-cohort curve ' + Math.round(ex.band * 100) + '%, blended ' + Math.round((1 - DATA.odds.blend_band_weight) * 100) + '/' + Math.round(DATA.odds.blend_band_weight * 100) + ' to ' + Math.round(ex.blended * 100) + '% launched by now. One year on, the same sum gives ' + Math.round(ex.blendedNext * 100) + '%, and the 12-month odds are the step between: (' + Math.round(ex.blendedNext * 100) + ' \u2212 ' + Math.round(ex.blended * 100) + ') / (100 \u2212 ' + Math.round(ex.blended * 100) + '). Computed on the unrounded shares \u2014 the percents in the formula are rounded.')];
   var pts = ex.curve.map(function (c) { return (14 + (c[0] / 3650) * 272).toFixed(1) + ',' + (104 - c[1] * 92).toFixed(1); }).join(' ');
   var cx = Math.min(286, 14 + (age / 3650) * 272), cy = 104 - ex.blended * 92;
   out.push(el('p', { class: 'mini-h', text: 'The launch curve, if nothing else changes' }));
@@ -379,7 +383,7 @@
   aside.appendChild(sec('Value if it launches',
    eq([
     ['TVL', fmtUsd(row.tvl_usd)],
-    ['Category offset (' + (row.category || 'Other') + ', ' + row.category_comps + ' traded comps)', String(row.category_offset)],
+    ['Category offset (' + (row.category || 'Other') + ', ' + row.category_comps + ' traded comps)', 'log ' + (row.category_offset >= 0 ? '+' : '') + row.category_offset + ' (\u00d7' + Math.exp(row.category_offset).toFixed(2) + ')'],
     ['Comps base = exp(' + DATA.fit.intercept + ' + ' + DATA.fit.slope + ' \u00d7 ln TVL + offset)', fmtUsd(row.comps_base_usd)],
     ['Seven-day growth', fmtPct(row.change_7d)],
     ['Age with no token', fmtAge(row.age_days)],
@@ -417,7 +421,7 @@
    sub(breakEven >= 100
     ? 'Break-even: no share of a launch\u2019s value covers this plan\u2019s gas at its own ' + fmtUsd(capital) + ' size \u2014 the break-even share computes to ' + Math.round(breakEven) + '% of the whole value, paid pro-rata to TVL supplied. The plan is a cheap option on the launch, not an income trade.'
     : 'Break-even: at the plan\u2019s own ' + fmtUsd(capital) + ', a drop share of ' + breakEven.toFixed(1) + '% of the launch\u2019s value, paid pro-rata to TVL supplied, covers the gas in expectation. Most launches set aside nothing; the number exists so the assumption is priced, not hoped.'),
-   sub('At a set-aside of 1% / 3% / 5% of the launch\u2019s value, paid pro-rata to TVL supplied, the plan\u2019s expected share is ' + [1, 3, 5].map(function (s) { return fmtUsd(row.launch_odds_12m * row.value_if_launches_usd * (s / 100) * (capital / row.tvl_usd)); }).join(' / ') + ', against ' + fmtUsd(row.farm_cash_cost_usd) + ' of gas.'),
+   sub('At a set-aside of 1% / 3% / 5% of the launch\u2019s value, paid pro-rata to TVL supplied, the plan\u2019s expected share is ' + [1, 3, 5].map(function (s) { return fmt2(row.launch_odds_12m * row.value_if_launches_usd * (s / 100) * (capital / row.tvl_usd)); }).join(' / ') + ', against ' + fmtUsd(row.farm_cash_cost_usd) + ' of gas.'),
    planTables(row, capital, hours)
   ));
   aside.appendChild(sec('Farm plan',
