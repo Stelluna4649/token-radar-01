@@ -236,6 +236,8 @@ export interface RadarData {
   board_size: number;
   early_size: number;
   live_size: number;
+  /** The largest protocols the screen excluded, named with the reason: the board's honesty about what it refuses to rank. */
+  never_ranked: { name: string; category: string | null; tvl_usd: number; reason: string }[];
   rows: RadarRow[];
   live: LiveRow[];
 }
@@ -1015,13 +1017,22 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
   let exclCat = 0;
   let exclName = 0;
   let exclVersioned = 0;
+  const neverRanked: { name: string; category: string | null; tvl_usd: number; reason: string }[] = [];
   for (const p of snapshot.protocols) {
     if (!isPreToken(p)) { hasToken += 1; continue; }
     if (rankedSlugs.has(p.slug)) continue;
-    if (p.category !== null && DERIVATIVE_CATEGORIES.has(p.category)) exclCat += 1;
-    else if (isDerivativeProduct(p)) exclName += 1;
-    else exclVersioned += 1;
+    if (p.category !== null && DERIVATIVE_CATEGORIES.has(p.category)) {
+      exclCat += 1;
+      neverRanked.push({ name: p.name, category: p.category, tvl_usd: p.tvl_usd, reason: 'a ' + (p.category === 'CEX' ? 'centralised exchange' : p.category.toLowerCase()) + ' product: its value belongs to a protocol that already trades' });
+    } else if (isDerivativeProduct(p)) {
+      exclName += 1;
+      neverRanked.push({ name: p.name, category: p.category, tvl_usd: p.tvl_usd, reason: 'a wrapped, staked or exchange product by name: its value belongs to a protocol that already trades' });
+    } else {
+      exclVersioned += 1;
+      neverRanked.push({ name: p.name, category: p.category, tvl_usd: p.tvl_usd, reason: 'a versioned pool of another protocol, not a launch of its own' });
+    }
   }
+  neverRanked.sort((a, b) => b.tvl_usd - a.tvl_usd);
   const radar: RadarData = {
     as_of: snapshot.as_of,
     source: snapshot.source,
@@ -1037,6 +1048,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     board_size: board.length,
     early_size: early,
     live_size: live.length,
+    never_ranked: neverRanked.slice(0, 5),
     rows: board.map(radarRow),
     live,
   };
