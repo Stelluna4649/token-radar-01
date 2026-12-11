@@ -178,6 +178,15 @@ tbody tr[data-selected="true"] { background: color-mix(in srgb, var(--accent) 8%
   position: sticky; top: var(--step-4); max-height: calc(100vh - var(--step-6));
   overflow-y: auto; padding: var(--step-5);
 }
+.dtable { width: 100%; border-collapse: collapse; margin-top: var(--step-2); }
+.dtable th, .dtable td { padding: 5px 6px; border-bottom: 1px solid var(--border); font-size: 12.5px; text-align: left; white-space: normal; }
+.dtable thead th { color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
+.dtable td.n, .dtable th.n { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dtable tbody tr { cursor: default; }
+.dtable tbody tr:hover { background: transparent; }
+.mini-h { font-weight: 600; font-size: 13.5px; margin-top: var(--step-4); }
+.caution { border: 1px solid #e3b7b0; background: #fdf4f2; border-radius: var(--radius-control); padding: var(--step-2) var(--step-3); font-size: 12.5px; line-height: 1.5; margin-top: var(--step-3); }
+.caution b { color: var(--negative); }
 .detail-head { display: flex; align-items: start; justify-content: space-between; gap: var(--step-4); }
 .detail-head > div { min-width: 0; }
 .detail-head .sub { overflow-wrap: anywhere; }
