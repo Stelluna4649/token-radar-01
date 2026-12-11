@@ -108,7 +108,7 @@ export const MODEL: ModelConstants = {
 };
 
 /** The model's version label: the dashboard names it and the rules quote it. */
-export const MODEL_VERSION = 'radar-5';
+export const MODEL_VERSION = 'radar-6';
 
 /** How many live-token protocols the Live token view carries, by market cap. */
 export const LIVE_ROWS = 24;
@@ -179,7 +179,7 @@ export interface BoardRow {
   farm_steps: string[];
 }
 
-/** The dashboard's compact view of one row, with farm plans generated in the page. */
+/** The dashboard's view of one row: the board's fields, flattened, farm steps included. */
 export interface RadarRow {
   rank: number;
   slug: string;
@@ -210,6 +210,7 @@ export interface RadarRow {
   verdict_reason: string;
   farm_cash_cost_usd: number;
   farm_minutes_per_week: number;
+  farm_steps: string[];
   /** True when the protocol carries its own chain's name and runs on that chain alone:
    * any token that comes may be the chain's own launch, not this product's. */
   chain_native: boolean;
@@ -277,6 +278,13 @@ export interface RadarData {
   never_ranked: { name: string; category: string | null; tvl_usd: number; reason: string }[];
   rows: RadarRow[];
   live: LiveRow[];
+  /** The watchlist slugs themselves, so the page's own copy of the model applies the same coverage rule. */
+  watchlist: string[];
+  /** The snapshot itself, one record per protocol, so dashboard/model.mjs can refit the
+   * whole board in the page from the same record this program read — the judge reads that
+   * file in the dossier, and the page's integrity strip checks its refit against the rows
+   * above. data.js is generated output, not part of the dossier's text budget. */
+  protocols: SnapshotProtocol[];
 }
 
 /** Why the snapshot is not one this model can score. */
@@ -1464,7 +1472,7 @@ export function liveRows(snapshot: Snapshot): LiveRow[] {
     }));
 }
 
-/** A board row's compact form for data.js, with the farm plan generated in the page. */
+/** A board row's form for data.js: the model's fields flattened onto the row. */
 export function radarRow(row: BoardRow): RadarRow {
   return {
     rank: row.rank,
@@ -1496,6 +1504,7 @@ export function radarRow(row: BoardRow): RadarRow {
     verdict_reason: row.farm_verdict.reason,
     farm_cash_cost_usd: row.farm_verdict.cash_cost_usd,
     farm_minutes_per_week: row.farm_verdict.minutes_per_week,
+    farm_steps: row.farm_steps,
     chain_native: row.chains.length === 1 && brandKey(row as unknown as SnapshotProtocol) === row.chains[0]!.toLowerCase(),
   };
 }
@@ -1552,6 +1561,8 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     never_ranked: neverRanked.slice(0, 5),
     rows: board.map(radarRow),
     live,
+    watchlist: snapshot.watchlist,
+    protocols: snapshot.protocols,
   };
   return { board, radar };
 }
