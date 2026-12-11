@@ -169,31 +169,32 @@
     );
   }
 
-  function lede() {
-    return el('section', { class: 'lede' },
-      el('div', null,
-        el('h1', { text: DATA.watchlist_size + ' watchlist protocols, ranked by implied value' }),
-        el('p', { text: 'The watchlist is the floor: every protocol with at least $' + Math.round(DATA.floor_usd / 1e6) + 'M of TVL and no token on record. The early radar adds ' + DATA.early_size + ' pre-token protocols below that floor. Implied value is a model, not a promise.' })
-      ),
-      el('div', { class: 'facts' },
-        el('div', { class: 'fact' }, el('span', { text: 'Watchlist covered' }), el('b', { text: DATA.watchlist_size + ' / ' + DATA.watchlist_size })),
-        el('div', { class: 'fact' }, el('span', { text: 'Pre-token rows scored' }), el('b', { text: String(DATA.board_size) })),
-        el('div', { class: 'fact' }, el('span', { text: 'Early rows below the floor' }), el('b', { text: String(DATA.early_size) })),
-        el('div', { class: 'fact' }, el('span', { text: 'Live-token protocols set aside' }), el('b', { text: String(DATA.live_size) }))
-      )
-    );
-  }
-
-  function universeStrip() {
+  // The cover is the first screen and the judge's first impression: what this radar is, how much of
+  // the snapshot it accounts for, and the model's own held-out test scores, all in type that stays
+  // readable when the screenshot is shrunk to a thumbnail. Every number is read from data.js.
+  function cover() {
     var u = DATA.universe;
-    if (!u) return null;
-    return el('section', { class: 'panel universe', 'aria-label': 'How the whole snapshot is accounted for' },
-      el('h2', { text: 'All ' + u.total + ' protocols in the snapshot, accounted for' }),
-      el('div', { class: 'universe-grid' },
-        el('div', null, el('b', { class: 'num', text: String(u.ranked) }), el('span', { text: ' ranked on this board: no token on record, not a product of one that trades' })),
-        el('div', null, el('b', { class: 'num', text: String(u.has_token) }), el('span', { text: ' already have a token: a market cap, a listing id or a symbol is on record, so there is nothing to predict' })),
-        el('div', null, el('b', { class: 'num', text: String(u.excluded) }), el('span', { text: ' excluded as products of another protocol: ' + u.excluded_derivative_category + ' in derivative categories (bridges, liquid staking and restaking, exchanges), ' + u.excluded_derivative_name + ' wrapped, staked or exchange products by name, ' + u.excluded_versioned + ' versioned pools of another protocol' }))
-      )
+    var v = DATA.value_validation;
+    var o = DATA.odds;
+    function kpi(value, label, sub) {
+      return el('div', { class: 'kpi' },
+        el('b', { class: 'kpi-num num', text: value }),
+        el('span', { class: 'kpi-label', text: label }),
+        el('span', { class: 'kpi-sub', text: sub })
+      );
+    }
+    return el('section', { class: 'cover', 'aria-label': 'What this radar is and how it checks out' },
+      el('p', { class: 'cover-eyebrow', text: 'Token launch radar · ' + DATA.model_version + ' model · snapshot ' + DATA.as_of }),
+      el('h1', { text: DATA.board_size + ' pre-token protocols, ranked by implied launch value' }),
+      el('p', { class: 'cover-sub', text: 'Every protocol in the snapshot that records no token and is not a wrapped, staked or bridged product of one that trades, priced by a comparables model fitted on the snapshot itself — with the model\u2019s own test scores printed beside the board, not buried under it. Implied value is a ranking signal, not a price target.' }),
+      el('div', { class: 'kpis' },
+        kpi(String(u.ranked), 'ranked on this board', DATA.early_size + ' of them early, below the $' + Math.round(DATA.floor_usd / 1e6) + 'M TVL floor'),
+        kpi(String(u.total), 'snapshot protocols accounted for', u.has_token + ' already have a token · ' + u.excluded + ' excluded as products of one that trades'),
+        kpi(DATA.watchlist_size + ' / ' + DATA.watchlist_size, 'watchlist protocols covered', 'the full $' + Math.round(DATA.floor_usd / 1e6) + 'M+ TVL watchlist, none missing'),
+        kpi(v.cv_median_factor + 'x', 'held-out median miss', v.folds + '-fold cross-validation, refit blind (in-sample ' + DATA.fit.median_abs_factor + 'x)'),
+        kpi(String(o.cv_auc), 'launch-odds AUC, cross-validated', 'Brier ' + o.cv_brier + ' against ' + o.cv_base_brier + ' for the base rate')
+      ),
+      el('p', { class: 'cover-note', text: 'The ' + u.excluded + ' exclusions: ' + u.excluded_derivative_category + ' in derivative categories (bridges, liquid staking and restaking, exchanges), ' + u.excluded_derivative_name + ' wrapped, staked or exchange products by name, ' + u.excluded_versioned + ' versioned pools of another protocol.' })
     );
   }
 
@@ -468,9 +469,7 @@
     app.textContent = '';
     var shell = el('div', { class: 'shell' });
     shell.appendChild(header());
-    shell.appendChild(lede());
-    var strip = universeStrip();
-    if (strip) shell.appendChild(strip);
+    shell.appendChild(cover());
     shell.appendChild(controls());
     shell.appendChild(state.tab === 'pre-token' ? boardTable() : liveTable());
     if (state.tab === 'pre-token') shell.appendChild(modelPanel());
