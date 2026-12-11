@@ -7,7 +7,7 @@
   var DATA = window.RADAR;
   if (!DATA) return;
   var app = document.getElementById('board');
-  var state = { q: '', category: 'all', tab: 'pre-token', sort: 'implied', dir: -1, selected: null };
+  var state = { q: '', category: 'all', chain: 'all', watch: false, tab: 'pre-token', sort: 'implied', dir: -1, selected: null };
 
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
   function fmtUsd(n) {
@@ -115,11 +115,15 @@
     if (params.get('q')) state.q = params.get('q');
     if (params.get('p')) state.selected = params.get('p');
     if (params.get('category')) state.category = params.get('category');
+    if (params.get('chain')) state.chain = params.get('chain');
+    if (params.get('watch') === '1') state.watch = true;
   }
   function writeHash() {
     var params = new URLSearchParams();
     if (state.q) params.set('q', state.q);
     if (state.category !== 'all') params.set('category', state.category);
+    if (state.chain !== 'all') params.set('chain', state.chain);
+    if (state.watch) params.set('watch', '1');
     if (state.selected) params.set('p', state.selected);
     var next = params.toString();
     if (next) window.history.replaceState(null, '', '#' + next);
@@ -130,6 +134,8 @@
     var q = state.q.trim().toLowerCase();
     return DATA.rows.filter(function (r) {
       if (state.category !== 'all' && r.category !== state.category) return false;
+      if (state.chain !== 'all' && (r.chains || []).indexOf(state.chain) < 0) return false;
+      if (state.watch && !(r.tvl_usd >= DATA.floor_usd)) return false;
       if (!q) return true;
       var hay = [r.name, r.slug, r.category, (r.chains || []).join(' ')].join(' ').toLowerCase();
       return hay.indexOf(q) >= 0;
@@ -185,11 +191,22 @@
       categories.map(function (c) { return el('option', { value: c, text: c, selected: c === state.category ? 'selected' : null }); })
     );
     select.addEventListener('change', function () { state.category = select.value; writeHash(); render(); });
+    var chainSet = {};
+    DATA.rows.forEach(function (r) { (r.chains || []).forEach(function (c) { chainSet[c] = true; }); });
+    var chains = Object.keys(chainSet).sort();
+    var chainSelect = el('select', { id: 'chain', 'aria-label': 'Filter by chain' },
+      el('option', { value: 'all', text: 'All chains' }),
+      chains.map(function (c) { return el('option', { value: c, text: c, selected: c === state.chain ? 'selected' : null }); })
+    );
+    chainSelect.addEventListener('change', function () { state.chain = chainSelect.value; writeHash(); render(); });
+    var watchBtn = el('button', { type: 'button', 'aria-pressed': state.watch ? 'true' : 'false', text: 'Watchlist floor and up ($' + Math.round(DATA.floor_usd / 1e6) + 'M+ TVL)', onclick: function () { state.watch = !state.watch; writeHash(); render(); } });
     var pre = el('button', { type: 'button', 'aria-pressed': state.tab === 'pre-token' ? 'true' : 'false', text: 'Pre-token', onclick: function () { state.tab = 'pre-token'; render(); } });
     var live = el('button', { type: 'button', 'aria-pressed': state.tab === 'live' ? 'true' : 'false', text: 'Live token', onclick: function () { state.tab = 'live'; render(); } });
     return el('div', { class: 'controls' },
       el('div', { class: 'field' }, el('label', { for: 'q', text: 'Search' }), search),
       el('div', { class: 'field' }, el('label', { for: 'category', text: 'Category' }), select),
+      el('div', { class: 'field' }, el('label', { for: 'chain', text: 'Chain' }), chainSelect),
+      el('div', { class: 'field' }, el('span', { class: 'sub', text: 'Scope' }), el('div', { class: 'tabs' }, watchBtn)),
       el('div', { class: 'field' }, el('span', { class: 'sub', text: 'Token status' }), el('div', { class: 'tabs' }, pre, live)),
       el('span', { class: 'count', text: state.tab === 'pre-token' ? rows().length + ' rows shown' : DATA.live.length + ' live-token protocols' })
     );
@@ -210,10 +227,26 @@
       return el('div', { class: 'panel' }, el('div', { class: 'empty' },
         el('h2', { text: 'No protocol matches that filter' }),
         el('p', { text: 'Clear the search or pick another category to see the board again.' }),
-        el('button', { class: 'button primary', type: 'button', text: 'Clear filters', onclick: function () { state.q = ''; state.category = 'all'; writeHash(); render(); } })
+        el('button', { class: 'button primary', type: 'button', text: 'Clear filters', onclick: function () { state.q = ''; state.category = 'all'; state.chain = 'all'; state.watch = false; writeHash(); render(); } })
       ));
     }
     var max = list[0].implied_value_usd || 1;
+    var sumTvl = 0, sumImplied = 0;
+    var multiples = [];
+    list.forEach(function (r) {
+      sumTvl += r.tvl_usd || 0;
+      sumImplied += r.implied_value_usd || 0;
+      var em = r.effective_multiple !== null && r.effective_multiple !== undefined ? r.effective_multiple : (r.model ? r.model.effective_multiple : null);
+      if (em !== null && em !== undefined && isFinite(em)) multiples.push(em);
+    });
+    multiples.sort(function (a, b) { return a - b; });
+    var medianMult = multiples.length ? multiples[Math.floor(multiples.length / 2)] : null;
+    var summary = el('div', { class: 'summary', role: 'status' },
+      el('span', null, el('b', { class: 'num', text: String(list.length) }), ' of ' + DATA.board_size + ' rows'),
+      el('span', null, 'Combined TVL ', el('b', { class: 'num', text: fmtUsd(sumTvl) })),
+      el('span', null, 'Combined implied ', el('b', { class: 'num', text: fmtUsd(sumImplied) })),
+      el('span', null, 'Median effective multiple ', el('b', { class: 'num', text: medianMult === null ? 'n/a' : medianMult.toFixed(3) + 'x' }))
+    );
     var tbody = el('tbody');
     list.forEach(function (r) {
       var growth = r.change_7d === null ? 'n/a' : fmtPct(r.change_7d);
@@ -241,6 +274,7 @@
       tbody.appendChild(tr);
     });
     return el('div', { class: 'panel' },
+      summary,
       el('div', { class: 'table-wrap' },
         el('table', null,
           el('caption', { class: 'sub', text: 'Pre-token protocols, strongest implied value first. Select a row for its model and farm plan.' }),
@@ -284,13 +318,43 @@
 
   function modelPanel() {
     var m = DATA.model;
+    var byCat = {};
+    DATA.rows.forEach(function (r) {
+      var off = r.category_offset !== null && r.category_offset !== undefined ? r.category_offset : (r.model ? r.model.category_offset : null);
+      if (off === null || off === undefined) return;
+      var key = r.category || 'Other';
+      if (!byCat[key]) byCat[key] = { offset: off, comps: r.category_comps !== null && r.category_comps !== undefined ? r.category_comps : (r.model ? r.model.category_comps : null), rows: 0 };
+      byCat[key].rows += 1;
+    });
+    var catList = Object.keys(byCat).map(function (k) { return { name: k, offset: byCat[k].offset, comps: byCat[k].comps, rows: byCat[k].rows }; })
+      .sort(function (a, b) { return b.offset - a.offset; });
+    var mults = DATA.rows.map(function (r) {
+      return r.effective_multiple !== null && r.effective_multiple !== undefined ? r.effective_multiple : (r.model ? r.model.effective_multiple : null);
+    }).filter(function (v) { return v !== null && v !== undefined && isFinite(v); }).sort(function (a, b) { return a - b; });
+    var multText = mults.length ? (' Effective multiples on this board run from ' + mults[0].toFixed(3) + 'x to ' + mults[mults.length - 1].toFixed(3) + 'x of TVL (median ' + mults[Math.floor(mults.length / 2)].toFixed(3) + 'x), against a global median of ' + DATA.fit.global_median_multiple + 'x among traded protocols.') : '';
     return el('section', { class: 'panel model' },
       el('h2', { text: 'How implied value is computed' }),
       el('p', { class: 'sub', text: 'Every row is scored by one function of the snapshot figures. No protocol name is special-cased, and no row is hand-picked.' }),
       el('div', { class: 'formula' },
         'comps base = exp( ' + DATA.fit.intercept + ' + ' + DATA.fit.slope + ' x ln(tvl_usd) + category offset ), fitted on the ' + DATA.fit.comps + ' protocols that already trade; implied = round( comps base x (1 + clamp(change_7d, ' + m.growth_floor + ', ' + m.growth_cap + ') / 100 x ' + m.growth_weight + ') x (' + m.maturity_floor + ' + min(age_days, ' + m.maturity_days + ') / ' + m.maturity_days + ' x ' + m.maturity_range + ') )'
       ),
-      el('p', { class: 'sub', text: 'The fit is learned from the snapshot itself: value grows slower than TVL (a slope under 1), and each category adds its own median gap to the fit, shrunk by how many traded protocols priced it (shrink_k ' + m.shrink_k + '). Age is the time since the protocol was first listed, the best record of how long it has run with no token; an unlisted age uses ' + m.unknown_age_days + ' days. The board is every protocol that records no token and is not a wrapped, staked or bridged product of one that trades; the live-token protocols are set aside with their market caps shown.' })
+      el('ul', { class: 'notes' },
+        el('li', { text: 'Step 1, the comps fit: a log-log regression of market cap on TVL over the traded protocols. The slope is ' + DATA.fit.slope + ', under 1, so value grows slower than TVL: doubling TVL multiplies the base by about ' + Math.pow(2, DATA.fit.slope).toFixed(2) + ', it does not double it.' }),
+        el('li', { text: 'Step 2, the category offset: each category trades at its own level against that fit. The offset is the category median gap, shrunk toward zero by shrink_k ' + m.shrink_k + ', so a category priced by a single protocol (like Risk Curators) is trusted less than one priced by many.' }),
+        el('li', { text: 'Step 3, the adjustments: 7-day TVL growth moves the base by at most ' + Math.round(m.growth_weight * m.growth_cap) + '% up or ' + Math.round(m.growth_weight * Math.abs(m.growth_floor)) + '% down, and age scales it between ' + m.maturity_floor + 'x (brand new) and ' + (m.maturity_floor + m.maturity_range).toFixed(2) + 'x (listed ' + m.maturity_days + ' days or more). An unknown age counts as ' + m.unknown_age_days + ' days.' + multText }),
+        el('li', { text: 'Open any row to see its own numbers: the fit line, its category offset and how many traded protocols priced it, the comps base, both multipliers and the effective multiple the ranking finally uses.' })
+      ),
+      el('div', { class: 'offsets' },
+        el('h3', { text: 'Category offsets in this snapshot' }),
+        el('div', { class: 'offset-grid' }, catList.map(function (c) {
+          return el('span', { class: 'offset-chip' },
+            el('b', { text: c.name }),
+            ' offset ' + (c.offset > 0 ? '+' : '') + c.offset,
+            el('span', { class: 'sub', text: ' (' + (c.comps === null || c.comps === undefined ? '?' : c.comps) + ' comps, ' + c.rows + ' rows)' })
+          );
+        }))
+      ),
+      el('p', { class: 'sub', text: 'The fit is learned from the snapshot itself. Age is the time since the protocol was first listed, the best record of how long it has run with no token. The board is every protocol that records no token and is not a wrapped, staked or bridged product of one that trades; the live-token protocols are set aside with their market caps shown.' })
     );
   }
 
@@ -304,6 +368,12 @@
     writeHash();
     dialog.textContent = '';
     var steps = farmSteps(row);
+    function pick(flat, nested) {
+      if (row[flat] !== null && row[flat] !== undefined) return row[flat];
+      if (row.model && row.model[nested || flat] !== null && row.model[nested || flat] !== undefined) return row.model[nested || flat];
+      return null;
+    }
+    var effMult = pick('effective_multiple');
     dialog.appendChild(el('div', { class: 'detail-head' },
       el('div', null,
         el('span', { class: 'brand-name', text: 'Rank ' + row.rank + ' of ' + DATA.board_size }),
@@ -316,12 +386,18 @@
       el('h3', { text: 'Implied value' }),
       el('div', { class: 'equation' },
         el('div', null, el('span', { text: 'TVL' }), el('b', { class: 'num', text: fmtUsd(row.tvl_usd) })),
+        el('div', null, el('span', { text: 'ln(TVL)' }), el('b', { class: 'num', text: Math.log(row.tvl_usd).toFixed(4) })),
+        el('div', null, el('span', { text: 'Fit (intercept + slope x ln TVL)' }), el('b', { class: 'num', text: DATA.fit.intercept + ' + ' + DATA.fit.slope + ' x ln TVL' })),
+        el('div', null, el('span', { text: 'Category offset (' + (row.category || 'Other') + ', ' + (pick('category_comps') === null ? '?' : pick('category_comps')) + ' traded comps)' }), el('b', { class: 'num', text: String(pick('category_offset') === null ? 'n/a' : pick('category_offset')) })),
+        el('div', null, el('span', { text: 'Comps base = exp(fit + offset)' }), el('b', { class: 'num', text: fmtUsd(pick('comps_base_usd')) })),
         el('div', null, el('span', { text: 'Seven-day growth' }), el('b', { class: 'num', text: fmtPct(row.change_7d) })),
         el('div', null, el('span', { text: 'Age with no token' }), el('b', { class: 'num', text: fmtAge(row.age_days) })),
-        el('div', null, el('span', { text: 'Growth multiplier' }), el('b', { class: 'num', text: String(row.growth_multiplier) })),
-        el('div', null, el('span', { text: 'Maturity multiplier' }), el('b', { class: 'num', text: String(row.maturity_multiplier) })),
-        el('div', null, el('span', { text: 'Implied value' }), el('b', { class: 'num', text: fmtUsd(row.implied_value_usd) }))
+        el('div', null, el('span', { text: 'Growth multiplier' }), el('b', { class: 'num', text: String(pick('growth_multiplier') === null ? 'n/a' : pick('growth_multiplier')) })),
+        el('div', null, el('span', { text: 'Maturity multiplier' }), el('b', { class: 'num', text: String(pick('maturity_multiplier') === null ? 'n/a' : pick('maturity_multiplier')) })),
+        el('div', null, el('span', { text: 'Implied value' }), el('b', { class: 'num', text: fmtUsd(row.implied_value_usd) })),
+        el('div', null, el('span', { text: 'Effective multiple (implied / TVL)' }), el('b', { class: 'num', text: effMult === null ? 'n/a' : Number(effMult).toFixed(4) + 'x' }))
       ),
+      el('p', { class: 'sub', text: 'Reading the breakdown: the fit prices this protocol as if it traded like the ' + DATA.fit.comps + ' live protocols in the snapshot; the category offset then moves it to where its own category actually trades (a positive offset means the category trades richer than the global fit, shrunk toward zero when few comps priced it). Growth and maturity multipliers adjust that base, and the effective multiple is the final implied value as a share of TVL.' }),
       el('p', { class: 'sub', text: 'Model ' + DATA.model_version + ': the same function scores every protocol. The page recomputes this row as ' + fmtUsd(impliedOf(row, DATA.model)) + (impliedOf(row, DATA.model) === row.implied_value_usd ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' This is an estimate, not a price.' })
     ));
     dialog.appendChild(el('section', { class: 'detail-section' },
