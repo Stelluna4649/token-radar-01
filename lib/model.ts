@@ -15,11 +15,12 @@
 //      protocol moves the estimate a little, a category priced by thirty moves it a lot, and a
 //      category with no traded protocol gets no offset at all.
 //   3. Growth and maturity. The fitted base is then scaled by the protocol's own seven-day TVL
-//      change (clamped, at GROWTH_WEIGHT) and by how long it has run with no token: a protocol
-//      that has operated for years has a record a launch can be priced on, a month-old one has
-//      mostly a promise, so maturity lifts the estimate from MATURITY_FLOOR to its cap over
-//      MATURITY_DAYS. Neither term can dominate: together they move a row by at most about
-//      +/-40 percent, while the comparables base spans three orders of magnitude.
+//      change (clamped to [-30, +50] percent, at GROWTH_WEIGHT) and by how long it has run with
+//      no token: a protocol that has operated for years has a record a launch can be priced on,
+//      a month-old one has mostly a promise, so maturity lifts the estimate from MATURITY_FLOOR
+//      to its cap over MATURITY_DAYS. Neither term can dominate: growth moves a row by at most
+//      -10.5 to +17.5 percent and maturity by at most 25 percent, while the comparables base
+//      spans three orders of magnitude.
 //
 // The board's screen is the watchlist's own definition, applied to every protocol in the
 // snapshot, not only to the ones above the floor: a row must record no token (no market cap,
