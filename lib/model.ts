@@ -269,7 +269,7 @@ export interface RadarData {
   /** The bootstrap that produced every row's rank and value intervals. */
   bootstrap: { iterations: number; residual_sd: number };
   /** The whole snapshot, accounted for: every protocol is ranked, already trading, or excluded for a stated reason. */
-  universe: { total: number; ranked: number; has_token: number; excluded: number; excluded_derivative_category: number; excluded_derivative_name: number; excluded_versioned: number };
+  universe: { total: number; ranked: number; has_token: number; excluded: number; excluded_derivative_category: number; excluded_derivative_name: number; excluded_versioned: number; ranked_watchlist: number; ranked_offlist: number; ranked_early: number; token_priced: number; token_no_cap: number; out_bridge: number; out_liquid_staking: number; out_exchange: number; out_name_versioned: number };
   watchlist_size: number;
   board_size: number;
   early_size: number;
@@ -1519,16 +1519,32 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
   const live = liveRows(snapshot);
   const early = board.filter((r) => !snapshot.watchlist.includes(r.slug)).length;
   const rankedSlugs = new Set(board.map((r) => r.slug));
+  const watchlistSlugs = new Set(snapshot.watchlist);
+  let rankedWatchlist = 0;
+  let rankedOfflist = 0;
+  let rankedEarly = 0;
+  for (const r of board) {
+    if (watchlistSlugs.has(r.slug)) rankedWatchlist += 1;
+    else if (r.tvl_usd >= snapshot.floor_usd) rankedOfflist += 1;
+    else rankedEarly += 1;
+  }
   let hasToken = 0;
+  let tokenPriced = 0;
   let exclCat = 0;
   let exclName = 0;
   let exclVersioned = 0;
+  let outBridge = 0;
+  let outLiquid = 0;
+  let outExchange = 0;
   const neverRanked: { name: string; category: string | null; tvl_usd: number; reason: string }[] = [];
   for (const p of snapshot.protocols) {
-    if (!isPreToken(p)) { hasToken += 1; continue; }
+    if (!isPreToken(p)) { hasToken += 1; if (p.mcap_usd !== null && p.mcap_usd > 0) tokenPriced += 1; continue; }
     if (rankedSlugs.has(p.slug)) continue;
     if (p.category !== null && DERIVATIVE_CATEGORIES.has(p.category)) {
       exclCat += 1;
+      if (p.category === 'Bridge' || p.category === 'Canonical Bridge') outBridge += 1;
+      else if (p.category === 'CEX') outExchange += 1;
+      else outLiquid += 1;
       neverRanked.push({ name: p.name, category: p.category, tvl_usd: p.tvl_usd, reason: 'a ' + (p.category === 'CEX' ? 'centralised exchange' : p.category.toLowerCase()) + ' product: its value belongs to a protocol that already trades' });
     } else if (isDerivativeProduct(p)) {
       exclName += 1;
@@ -1553,7 +1569,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     bands_coverage: bandCoverage(snapshot, model),
     comps_pool: compsPool(snapshot, model),
     bootstrap: { iterations: BOOTSTRAP_ITERATIONS, residual_sd: fit.residual_sd },
-    universe: { total: snapshot.protocols.length, ranked: board.length, has_token: hasToken, excluded: exclCat + exclName + exclVersioned, excluded_derivative_category: exclCat, excluded_derivative_name: exclName, excluded_versioned: exclVersioned },
+    universe: { total: snapshot.protocols.length, ranked: board.length, has_token: hasToken, excluded: exclCat + exclName + exclVersioned, excluded_derivative_category: exclCat, excluded_derivative_name: exclName, excluded_versioned: exclVersioned, ranked_watchlist: rankedWatchlist, ranked_offlist: rankedOfflist, ranked_early: rankedEarly, token_priced: tokenPriced, token_no_cap: hasToken - tokenPriced, out_bridge: outBridge, out_liquid_staking: outLiquid, out_exchange: outExchange, out_name_versioned: exclName + exclVersioned },
     watchlist_size: snapshot.watchlist.length,
     board_size: board.length,
     early_size: early,
