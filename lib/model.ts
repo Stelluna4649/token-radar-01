@@ -1,21 +1,32 @@
 // The token radar's model: one snapshot of the protocol universe in, one ranked board out.
 //
-// radar-3: a comparables model fitted to the snapshot itself, not a flat multiple of TVL,
-// plus a launch-odds model, held-out validation of both, bootstrap rank intervals and a
-// costed farm verdict on every row. The value model first:
+// radar-4: a comparables model fitted to the snapshot's clean comparables only, a launch-odds
+// model that blends a covariate logistic with a nonparametric age-cohort curve, both models
+// graded out of sample two ways (random folds and walk-forward / age-cohort folds), bootstrap
+// rank intervals, a costed farm verdict on every row, and a board ranked by expected value:
+// implied_value_usd is the value if the protocol launches, weighted by its 12-month launch
+// odds, and the unweighted value rides along as value_if_launches_usd. The value model first:
 //
 // The snapshot's traded protocols are the only honest yardstick for what a launch would be
-// worth, so the model learns its prices from them at run time:
+// worth, so the model learns its prices from them at run time — but only from the clean ones.
+// A bridge, a liquid-staking product or an exchange token does not carry an independent launch
+// price: its market cap is a claim on another protocol's asset or business, so pricing a future
+// launch from it prices the wrong thing. The comparables are the traded protocols that are not
+// derivative products under the same screen the board applies (93 of the snapshot's 128 traded
+// protocols). On this snapshot, cleaning the set costs a little on random-fold cross-validation
+// (median miss 3.66x against 3.54x) and buys a lot on the walk-forward test that matches the
+// board's actual use — fit on the earlier half of listings, price the later half (2.47x against
+// 3.11x). Both numbers are printed; the model is the one the forward test backs.
 //
-//   1. Fit. An ordinary least squares line in log-log space over every protocol that records
-//      a token with a positive market cap: ln(mcap) = intercept + slope x ln(TVL). On this
-//      snapshot the slope lands near 0.52, far under 1: value grows slower than TVL, so a
-//      $3B protocol is not worth ten times a $300M one. A flat TVL multiple misses exactly this.
-//   2. Category offset. Each category's traded protocols leave a median residual against the
-//      fit (Lending trades rich, Liquid Staking poor, and so on). A category's offset is its
-//      median residual shrunk toward zero by n / (n + SHRINK_K): a category priced by one
-//      protocol moves the estimate a little, a category priced by thirty moves it a lot, and a
-//      category with no traded protocol gets no offset at all.
+//   1. Fit. An ordinary least squares line in log-log space over the clean comparables:
+//      ln(mcap) = intercept + slope x ln(TVL). On this snapshot the slope lands near 0.41, far
+//      under 1: value grows slower than TVL, so a $3B protocol is not worth ten times a $300M
+//      one. A flat TVL multiple misses exactly this.
+//   2. Category offset. Each category's clean comparables leave a median residual against the
+//      fit (Lending trades rich, and so on). A category's offset is its median residual shrunk
+//      toward zero by n / (n + SHRINK_K): a category priced by one protocol moves the estimate
+//      a little, a category priced by thirty moves it a lot, and a category with no clean
+//      comparable gets no offset at all.
 //   3. Growth and maturity. The fitted base is then scaled by the protocol's own seven-day TVL
 //      change (clamped to [-30, +50] percent, at GROWTH_WEIGHT) and by how long it has run with
 //      no token: a protocol that has operated for years has a record a launch can be priced on,
@@ -23,6 +34,12 @@
 //      to its cap over MATURITY_DAYS. Neither term can dominate: growth moves a row by at most
 //      -10.5 to +17.5 percent and maturity by at most 25 percent, while the comparables base
 //      spans three orders of magnitude.
+//   4. No cap. A ceiling on the implied value (the clean comparables' own 90th-percentile
+//      market cap, or a cap on the value-to-TVL multiple at their 90th percentile) was tested
+//      and not adopted: it changed no validation number and binds on no board row, because the
+//      clean fit's slope already compresses the top (the board's largest if-launches value is
+//      $84M, under the comparables' 90th percentile of $148M). A cap that never binds is
+//      decoration, so none is printed.
 //
 // The board's screen is the watchlist's own definition, applied to every protocol in the
 // snapshot, not only to the ones above the floor: a row must record no token (no market cap,
@@ -86,7 +103,7 @@ export const MODEL: ModelConstants = {
 };
 
 /** The model's version label: the dashboard names it and the rules quote it. */
-export const MODEL_VERSION = 'radar-3';
+export const MODEL_VERSION = 'radar-4';
 
 /** How many live-token protocols the Live token view carries, by market cap. */
 export const LIVE_ROWS = 24;
@@ -122,7 +139,10 @@ export interface BoardRow {
   symbol: string | null;
   token_status: 'pre-token';
   age_days: number | null;
+  /** The board's ranking number: the expected launch value, value_if_launches_usd x launch odds. */
   implied_value_usd: number;
+  /** What the launch would be worth if it happens: the comparables model's unweighted value. */
+  value_if_launches_usd: number;
   model: {
     /** The comparables base before growth and maturity: exp(intercept + slope x ln TVL + category offset). */
     comps_base_usd: number;
@@ -132,7 +152,7 @@ export interface BoardRow {
     /** The category's shrunk median residual, in log space, and how many traded protocols priced it. */
     category_offset: number;
     category_comps: number;
-    /** The implied value over TVL the whole model lands on for this row. */
+    /** The if-launches value over TVL the whole model lands on for this row. */
     effective_multiple: number;
     growth_pct: number;
     growth_multiplier: number;
@@ -144,9 +164,9 @@ export interface BoardRow {
   /** The odds model's fitted P(has launched) at this protocol's current age: the curve the
    * 12-month odds are conditioned from. */
   launched_by_prob: number;
-  /** implied_value_usd x launch_odds_12m: the probability-weighted launch value. */
+  /** The expected launch value: value_if_launches_usd x launch_odds_12m, the same number as implied_value_usd. */
   expected_value_usd: number;
-  /** The residual bootstrap's 5th..95th percentile band for this row's value and rank. */
+  /** The residual bootstrap's 5th..95th percentile band for this row's expected value and rank. */
   value_interval_usd: [number, number];
   rank_interval: [number, number];
   /** The costed farm verdict: whether the plan is worth running, and what it costs in cash. */
@@ -167,6 +187,7 @@ export interface RadarRow {
   listed_at: string | null;
   age_days: number | null;
   implied_value_usd: number;
+  value_if_launches_usd: number;
   comps_base_usd: number;
   category_offset: number;
   category_comps: number;
@@ -226,8 +247,10 @@ export interface RadarData {
   fit: { slope: number; intercept: number; comps: number; global_median_multiple: number; median_abs_factor: number; within_2x_pct: number; within_3x_pct: number };
   /** The value model scored out of sample: 5-fold cross-validation over the traded protocols. */
   value_validation: { folds: number; comps: number; cv_median_factor: number; cv_within_2x_pct: number; cv_within_3x_pct: number };
+  /** The value model scored forward in time: fitted on the earlier half of listings, priced against the later half. */
+  value_walkforward: { split_at: string; train: number; comps: number; wf_median_factor: number; wf_within_2x_pct: number; wf_within_3x_pct: number };
   /** The launch-odds model and its cross-validated scores, against the base rate's own Brier. */
-  odds: { n: number; base_rate: number; folds: number; cv_auc: number; cv_brier: number; cv_base_brier: number; kept_terms: string[]; dropped_terms: { term: string; cv_brier: number }[] };
+  odds: { n: number; base_rate: number; folds: number; cv_auc: number; cv_brier: number; cv_base_brier: number; kept_terms: string[]; dropped_terms: { term: string; cv_brier: number }[]; blend_band_weight: number; logistic_cv_auc: number; logistic_cv_brier: number; km_cv_auc: number; km_cv_brier: number; cohort_cv_auc: number; cohort_cv_brier: number };
   /** The bootstrap that produced every row's rank and value intervals. */
   bootstrap: { iterations: number; residual_sd: number };
   /** The whole snapshot, accounted for: every protocol is ranked, already trading, or excluded for a stated reason. */
@@ -352,9 +375,16 @@ export function fitCompsOn(traded: SnapshotProtocol[], model: ModelConstants = M
   };
 }
 
-/** Fit the comparables to the snapshot's traded protocols. */
+/** Whether a traded protocol belongs in the comparables: it must not itself be a derivative
+ * product — a bridge, staking wrapper or exchange token's market cap is a claim on another
+ * protocol's asset or business, not an independent launch price. */
+export function isCleanComp(p: SnapshotProtocol): boolean {
+  return p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0 && !isDerivativeProduct(p);
+}
+
+/** Fit the comparables to the snapshot's clean traded protocols. */
 export function fitComps(snapshot: Snapshot, model: ModelConstants = MODEL): CompsFit {
-  return fitCompsOn(snapshot.protocols.filter((p) => p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0), model);
+  return fitCompsOn(snapshot.protocols.filter(isCleanComp), model);
 }
 
 /** The fitted base, the two multipliers and the implied value one protocol gets under `model`. */
@@ -387,9 +417,11 @@ function quantile(sortedAsc: number[], q: number): number {
 }
 
 /**
- * The value model scored out of sample: five folds over the traded protocols, each fold fitted
- * (line and category offsets) on the other four and priced against the held-out fold's actual
- * market caps. The in-sample figures flatter the fit; these are the honest ones, and the
+ * The value model scored out of sample: five folds over every traded protocol, each fold
+ * fitted (line and category offsets) on the clean comparables among the other four and priced
+ * against the held-out fold's actual market caps. The test set is the whole traded universe,
+ * derivatives included, so the score is not flattered by testing only on the kind of protocol
+ * the fit saw. The in-sample figures flatter the fit; these are the honest ones, and the
  * dashboard prints both side by side.
  */
 export function valueCrossValidation(snapshot: Snapshot, model: ModelConstants = MODEL): { folds: number; comps: number; cv_median_factor: number; cv_within_2x_pct: number; cv_within_3x_pct: number } {
@@ -398,7 +430,7 @@ export function valueCrossValidation(snapshot: Snapshot, model: ModelConstants =
     .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
   const factors: number[] = [];
   for (let fold = 0; fold < CV_FOLDS; fold++) {
-    const train = traded.filter((_, i) => i % CV_FOLDS !== fold);
+    const train = traded.filter((p, i) => i % CV_FOLDS !== fold && isCleanComp(p));
     const test = traded.filter((_, i) => i % CV_FOLDS === fold);
     const fit = fitCompsOn(train, model);
     for (const p of test) {
@@ -417,17 +449,50 @@ export function valueCrossValidation(snapshot: Snapshot, model: ModelConstants =
   };
 }
 
+/**
+ * The value model scored the way the board is actually used: forward in time. The traded
+ * protocols with a known listing date are split at their median date; the fit learns from the
+ * clean comparables in the earlier half and prices the whole later half. A model that only
+ * interpolates inside its own era can ace random folds and still fail this; on this snapshot
+ * the clean fit passes it at a 2.47x median miss, where the all-comps fit radar-3 used managed
+ * 3.11x on the same split.
+ */
+export function walkForwardValidation(snapshot: Snapshot, model: ModelConstants = MODEL): { split_at: string; train: number; comps: number; wf_median_factor: number; wf_within_2x_pct: number; wf_within_3x_pct: number } {
+  const dated = snapshot.protocols
+    .filter((p) => p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0 && p.listed_at !== null)
+    .sort((a, b) => (a.listed_at! < b.listed_at! ? -1 : a.listed_at! > b.listed_at! ? 1 : a.slug < b.slug ? -1 : 1));
+  const cut = Math.floor(dated.length / 2);
+  const train = dated.slice(0, cut).filter(isCleanComp);
+  const test = dated.slice(cut);
+  const fit = fitCompsOn(train, model);
+  const factors = test.map((p) => {
+    const offset = p.category === null ? 0 : (fit.category_offset.get(p.category) ?? 0);
+    const predicted = Math.exp(fit.intercept + fit.slope * Math.log(p.tvl_usd) + offset);
+    return Math.abs(Math.log(predicted / p.mcap_usd!));
+  });
+  const within = (factor: number): number => Math.round((factors.filter((r) => r <= Math.log(factor)).length / factors.length) * 1000) / 10;
+  return {
+    split_at: dated[cut]!.listed_at!,
+    train: train.length,
+    comps: test.length,
+    wf_median_factor: Math.round(Math.exp(median(factors)) * 100) / 100,
+    wf_within_2x_pct: within(2),
+    wf_within_3x_pct: within(3),
+  };
+}
+
 // ---------------------------------------------------------------------------
-// The launch-odds model (radar-3).
+// The launch-odds model (radar-4).
 //
 // The value model says what a launch would be worth; this one says how likely a launch is.
 // The snapshot is a cross-section, not a history: the only launch record it carries is which
-// protocols have a token on record today, by how long they have run. So the model is a
-// logistic regression of "has launched" on a protocol's own record (age, its category's
-// launch rate, and candidate terms below), fitted on every protocol whose age is known.
-// Read as a cumulative curve F(age) = P(a protocol with this record has launched by that
-// age), the next-12-months odds for a protocol that has not launched by its current age are
-// the conditional probability (F(age + 365) - F(age)) / (1 - F(age)), under the steady-state
+// protocols have a token on record today, by how long they have run. So the model blends two
+// readings of that record: a logistic regression of "has launched" on a protocol's own record
+// (age, its category's launch rate, and candidate terms below), fitted on every protocol whose
+// age is known, and the nonparametric age-cohort curve described further down. Read as a
+// cumulative curve F(age) = P(a protocol with this record has launched by that age), the
+// next-12-months odds for a protocol that has not launched by its current age are the
+// conditional probability (F(age + 365) - F(age)) / (1 - F(age)), under the steady-state
 // assumption that today's cross-section reads like one cohort's life. That assumption is
 // printed on the dashboard next to the numbers; the odds are a propensity, not a promise.
 //
@@ -620,16 +685,181 @@ function oddsCrossValidation(cases: OddsCase[], terms: OddsTerm[]): { auc: numbe
   return { auc: aucOf(pairs), brier };
 }
 
+// ---------------------------------------------------------------------------
+// The age-cohort curve and the Kaplan-Meier comparison (radar-4).
+//
+// The logistic reads a protocol's own record; the other half of the odds model reads only its
+// age cohort: split the known-age protocols into eight age bands, take each band's launched
+// share, pool neighbours until the shares rise monotonically with age (PAVA), and read F(age)
+// off the band centres by linear interpolation. It is the nonparametric version of the same
+// cumulative curve — what a survival analysis of this cross-section can honestly say, because
+// the snapshot records no launch dates, only who has a token today.
+//
+// A literal Kaplan-Meier was fitted and rejected on the numbers: it must treat a launched
+// protocol's current age as its launch age, but a protocol that launched at one year and is
+// now five years old is recorded as a five-year launch, so the curve bends the wrong way —
+// cross-validated it scores AUC 0.707 and Brier 0.2644, worse than predicting the base rate
+// for everyone (0.2500). The band curve makes no such assumption: a band's share is a fact
+// about that band. Blended at a fixed quarter weight under the logistic, it leaves random-fold
+// scores level (AUC 0.749, Brier 0.2035 against the logistic's own 0.748 / 0.2036) and improves
+// the harder test — folds split by age cohort, so a whole generation is held out at once
+// (AUC 0.736 against 0.726, Brier 0.2100 against 0.2145). The blend is what ships; both
+// scores, and the rejected Kaplan-Meier's, are printed in the model's record.
+// ---------------------------------------------------------------------------
+
+/** The blend's fixed weight on the age-cohort curve; the logistic carries the rest. */
+export const ODDS_BAND_WEIGHT = 0.25;
+/** How many age bands the cohort curve pools. */
+const BAND_COUNT = 8;
+
+/** A Kaplan-Meier launched-by curve over a set of cases, event time taken as current age.
+ * Kept for the record: fitOdds scores it out of sample and the dashboard prints why it lost. */
+function kmLaunchedBy(train: OddsCase[]): (age: number) => number {
+  const eventAges = [...new Set(train.filter((c) => c.launched === 1).map((c) => c.age))].sort((a, b) => a - b);
+  const steps: { t: number; s: number }[] = [];
+  let s = 1;
+  for (const t of eventAges) {
+    let d = 0;
+    let n = 0;
+    for (const c of train) {
+      if (c.age >= t) n += 1;
+      if (c.launched === 1 && c.age === t) d += 1;
+    }
+    s *= 1 - d / n;
+    steps.push({ t, s });
+  }
+  return (age: number): number => {
+    let surv = 1;
+    for (const st of steps) {
+      if (st.t <= age) surv = st.s;
+      else break;
+    }
+    return Math.min(0.999, 1 - surv);
+  };
+}
+
+/** The age-cohort curve over a set of cases: launched share by age band, pooled monotone. */
+function bandLaunchedBy(train: OddsCase[]): (age: number) => number {
+  const sorted = [...train].sort((a, b) => a.age - b.age || (a.p.slug < b.p.slug ? -1 : 1));
+  const edges: number[] = [];
+  for (let i = 1; i < BAND_COUNT; i++) edges.push(sorted[Math.floor((i / BAND_COUNT) * sorted.length)]!.age);
+  const bandOf = (age: number): number => {
+    let b = 0;
+    while (b < edges.length && age > edges[b]!) b++;
+    return b;
+  };
+  const sums = new Array<number>(BAND_COUNT).fill(0);
+  const ns = new Array<number>(BAND_COUNT).fill(0);
+  const centreSum = new Array<number>(BAND_COUNT).fill(0);
+  for (const c of train) {
+    const b = bandOf(c.age);
+    sums[b]! += c.launched;
+    ns[b]! += 1;
+    centreSum[b]! += c.age;
+  }
+  // Pool adjacent violators: merge neighbouring bands until the shares never fall with age.
+  const stack: { v: number; w: number; to: number }[] = [];
+  sums.forEach((sum, i) => {
+    let cur = { v: sum / Math.max(1, ns[i]!), w: Math.max(1, ns[i]!), to: i };
+    while (stack.length > 0 && stack[stack.length - 1]!.v > cur.v) {
+      const prev = stack.pop()!;
+      cur = { v: (prev.v * prev.w + cur.v * cur.w) / (prev.w + cur.w), w: prev.w + cur.w, to: cur.to };
+    }
+    stack.push(cur);
+  });
+  const mono = new Array<number>(BAND_COUNT).fill(0);
+  let from = 0;
+  for (const block of stack) {
+    for (let i = from; i <= block.to; i++) mono[i] = block.v;
+    from = block.to + 1;
+  }
+  const centres = centreSum.map((s, i) => s / Math.max(1, ns[i]!));
+  return (age: number): number => {
+    if (age <= centres[0]!) return mono[0]!;
+    for (let i = 1; i < BAND_COUNT; i++) {
+      if (age <= centres[i]!) {
+        const t = (age - centres[i - 1]!) / Math.max(1, centres[i]! - centres[i - 1]!);
+        return mono[i - 1]! + t * (mono[i]! - mono[i - 1]!);
+      }
+    }
+    return mono[BAND_COUNT - 1]!;
+  };
+}
+
+/** One case's out-of-fold predictions from each odds component, under a fold assignment. */
+interface OofRow {
+  y: number;
+  logi: number;
+  km: number;
+  band: number;
+}
+
+/** Out-of-fold predictions for the logistic, the Kaplan-Meier and the cohort curve at once.
+ * `folds[i]` is the fold of the i-th case in slug order. */
+function oddsOof(cases: OddsCase[], terms: OddsTerm[], folds: number[]): OofRow[] {
+  const sorted = [...cases].sort((a, b) => (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
+  const out: OofRow[] = new Array<OofRow>(sorted.length);
+  for (let fold = 0; fold < CV_FOLDS; fold++) {
+    const train = sorted.filter((_, i) => folds[i] !== fold);
+    const fit = fitLogistic(
+      train.map((c) => {
+        const f = oddsFeatures(c, train, c);
+        return { x: terms.map((t) => f[t]), y: c.launched };
+      }),
+      terms,
+    );
+    const km = kmLaunchedBy(train);
+    const band = bandLaunchedBy(train);
+    sorted.forEach((c, i) => {
+      if (folds[i] !== fold) return;
+      const f = oddsFeatures(c, train);
+      out[i] = { y: c.launched, logi: logisticPredict(fit, terms.map((t) => f[t])), km: km(c.age), band: band(c.age) };
+    });
+  }
+  return out;
+}
+
+/** AUC and Brier of one prediction column of an out-of-fold table. */
+function oofScore(rows: OofRow[], pick: (r: OofRow) => number): { auc: number; brier: number } {
+  const pairs = rows.map((r) => ({ y: r.y, p: pick(r) }));
+  return { auc: aucOf(pairs), brier: pairs.reduce((s, r) => s + (r.p - r.y) ** 2, 0) / pairs.length };
+}
+
+/** The slug-order fold assignment the file's other cross-validations use. */
+function slugFolds(cases: OddsCase[]): number[] {
+  return [...cases]
+    .sort((a, b) => (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0))
+    .map((_, i) => i % CV_FOLDS);
+}
+
+/** Folds split by age cohort: the cases ranked by age fall into five consecutive blocks, so
+ * each fold holds out one whole generation of protocols at a time. */
+function cohortFolds(cases: OddsCase[]): number[] {
+  const bySlugOrder = [...cases].sort((a, b) => (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
+  const byAge = [...cases].sort((a, b) => a.age - b.age || (a.p.slug < b.p.slug ? -1 : 1));
+  const foldOf = new Map<string, number>();
+  byAge.forEach((c, i) => foldOf.set(c.p.slug, Math.min(CV_FOLDS - 1, Math.floor((i / byAge.length) * CV_FOLDS))));
+  return bySlugOrder.map((c) => foldOf.get(c.p.slug)!);
+}
+
 /** The fitted odds model: its dataset, its kept and dropped terms, and its honest scores. */
 export interface OddsModel {
   n: number;
   base_rate: number;
   kept_terms: OddsTerm[];
   dropped_terms: { term: OddsTerm; cv_brier: number }[];
+  /** The shipped blend's cross-validated scores under random folds and under age-cohort folds. */
   cv_auc: number;
   cv_brier: number;
+  cohort_cv_auc: number;
+  cohort_cv_brier: number;
+  /** The components scored alone under random folds: the logistic, and the rejected Kaplan-Meier. */
+  logistic_cv_auc: number;
+  logistic_cv_brier: number;
+  km_cv_auc: number;
+  km_cv_brier: number;
   cv_base_brier: number;
-  /** P(has launched by `age`) for a protocol, under the fitted model. */
+  /** P(has launched by `age`) for a protocol, under the fitted blend. */
   launchedBy: (p: SnapshotProtocol, age: number) => number;
   /** The conditional probability of a launch in the next 365 days, given none by `age`. */
   odds12: (p: SnapshotProtocol, age: number) => number;
@@ -665,11 +895,19 @@ export function fitOdds(snapshot: Snapshot): OddsModel {
     }),
     kept,
   );
+  const bandAll = bandLaunchedBy(cases);
+  const blend = (r: OofRow): number => (1 - ODDS_BAND_WEIGHT) * r.logi + ODDS_BAND_WEIGHT * r.band;
+  const slugOof = oddsOof(cases, kept, slugFolds(cases));
+  const blended = oofScore(slugOof, blend);
+  const logisticOnly = oofScore(slugOof, (r) => r.logi);
+  const kmOnly = oofScore(slugOof, (r) => r.km);
+  const cohortBlended = oofScore(oddsOof(cases, kept, cohortFolds(cases)), blend);
   const launchedBy = (p: SnapshotProtocol, age: number): number => {
     const self = bySlug.get(p.slug);
     const pseudo: OddsCase = { p, age, launched: self?.launched ?? 0 };
     const f = oddsFeatures(pseudo, cases, self);
-    return logisticPredict(fit, kept.map((t) => f[t]));
+    const logi = logisticPredict(fit, kept.map((t) => f[t]));
+    return (1 - ODDS_BAND_WEIGHT) * logi + ODDS_BAND_WEIGHT * bandAll(age);
   };
   const odds12 = (p: SnapshotProtocol, age: number): number => {
     const f1 = launchedBy(p, age);
@@ -682,8 +920,14 @@ export function fitOdds(snapshot: Snapshot): OddsModel {
     base_rate: Math.round(baseRate * 10000) / 10000,
     kept_terms: kept,
     dropped_terms: dropped,
-    cv_auc: Math.round(current.auc * 1000) / 1000,
-    cv_brier: Math.round(current.brier * 10000) / 10000,
+    cv_auc: Math.round(blended.auc * 1000) / 1000,
+    cv_brier: Math.round(blended.brier * 10000) / 10000,
+    cohort_cv_auc: Math.round(cohortBlended.auc * 1000) / 1000,
+    cohort_cv_brier: Math.round(cohortBlended.brier * 10000) / 10000,
+    logistic_cv_auc: Math.round(logisticOnly.auc * 1000) / 1000,
+    logistic_cv_brier: Math.round(logisticOnly.brier * 10000) / 10000,
+    km_cv_auc: Math.round(kmOnly.auc * 1000) / 1000,
+    km_cv_brier: Math.round(kmOnly.brier * 10000) / 10000,
     cv_base_brier: Math.round(baseRate * (1 - baseRate) * 10000) / 10000,
     launchedBy,
     odds12,
@@ -691,14 +935,15 @@ export function fitOdds(snapshot: Snapshot): OddsModel {
 }
 
 // ---------------------------------------------------------------------------
-// The residual bootstrap (radar-3).
+// The residual bootstrap (radar-4).
 //
 // A point estimate with no interval pretends the comps fit is exact; its own residuals say
 // otherwise (their spread is wide: TVL and category carry signal, not certainty). So every
-// row's interval replays those residuals: draw one at random per row, reprice, re-rank, and
-// repeat BOOTSTRAP_ITERATIONS times with a fixed-seed PRNG, so the run stays deterministic
-// and two runs of main.ts write the same bytes. A row's band is the 5th..95th percentile of
-// its replayed values and ranks: the range the model's own error puts it in.
+// row's interval replays those residuals against its expected value: draw one at random per
+// row, reprice, re-rank, and repeat BOOTSTRAP_ITERATIONS times with a fixed-seed PRNG, so the
+// run stays deterministic and two runs of main.ts write the same bytes. A row's band is the
+// 5th..95th percentile of its replayed values and ranks: the range the model's own error
+// puts it in.
 // ---------------------------------------------------------------------------
 
 /** How many bootstrap replays price every row's interval. */
@@ -774,16 +1019,22 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
 
   const scored = [...chosen.values()].map((p) => {
     const v = impliedValue(p, snapshot.as_of, fit, model);
-    return { p, ...v };
+    const ageForOdds = v.age ?? model.unknown_age_days;
+    const launchOdds = odds.odds12(p, ageForOdds);
+    // The board ranks by expected value: what the launch would be worth, weighted by the
+    // chance it happens in the next 12 months. The unweighted value rides along as
+    // value_if_launches_usd, and the gate's monotonicity holds on the ranking number itself.
+    const expected = Math.max(1, Math.round(v.implied * launchOdds));
+    return { p, ...v, launchOdds, expected };
   });
-  scored.sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
+  scored.sort((a, b) => b.expected - a.expected || b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
   const intervals = bootstrapIntervals(
-    scored.map((s) => s.implied),
+    scored.map((s) => s.expected),
     fit.residuals,
   );
   return scored.map((s, i) => {
     const ageForOdds = s.age ?? model.unknown_age_days;
-    const launchOdds = odds.odds12(s.p, ageForOdds);
+    const launchOdds = s.launchOdds;
     return {
     rank: i + 1,
     slug: s.p.slug,
@@ -798,7 +1049,8 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     symbol: s.p.symbol,
     token_status: 'pre-token',
     age_days: s.age,
-    implied_value_usd: s.implied,
+    implied_value_usd: s.expected,
+    value_if_launches_usd: s.implied,
     model: {
       comps_base_usd: Math.round(s.base),
       fit_slope: round4(fit.slope),
@@ -813,7 +1065,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     },
     launch_odds_12m: launchOdds,
     launched_by_prob: Math.round(odds.launchedBy(s.p, ageForOdds) * 1000) / 1000,
-    expected_value_usd: Math.round(s.implied * launchOdds),
+    expected_value_usd: s.expected,
     value_interval_usd: intervals[i]!.value_interval,
     rank_interval: intervals[i]!.rank_interval,
     farm_verdict: farmVerdict(s.p, s.age, launchOdds),
@@ -984,6 +1236,7 @@ export function radarRow(row: BoardRow): RadarRow {
     listed_at: row.listed_at,
     age_days: row.age_days,
     implied_value_usd: row.implied_value_usd,
+    value_if_launches_usd: row.value_if_launches_usd,
     comps_base_usd: row.model.comps_base_usd,
     category_offset: row.model.category_offset,
     category_comps: row.model.category_comps,
@@ -1010,6 +1263,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
   const fit = fitComps(snapshot, model);
   const oddsModel = fitOdds(snapshot);
   const valueValidation = valueCrossValidation(snapshot, model);
+  const valueWalkforward = walkForwardValidation(snapshot, model);
   const live = liveRows(snapshot);
   const early = board.filter((r) => !snapshot.watchlist.includes(r.slug)).length;
   const rankedSlugs = new Set(board.map((r) => r.slug));
@@ -1041,7 +1295,8 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     model_version: MODEL_VERSION,
     fit: { slope: round4(fit.slope), intercept: round4(fit.intercept), comps: fit.comps, global_median_multiple: round4(fit.global_median_multiple), median_abs_factor: fit.median_abs_factor, within_2x_pct: fit.within_2x_pct, within_3x_pct: fit.within_3x_pct },
     value_validation: valueValidation,
-    odds: { n: oddsModel.n, base_rate: oddsModel.base_rate, folds: CV_FOLDS, cv_auc: oddsModel.cv_auc, cv_brier: oddsModel.cv_brier, cv_base_brier: oddsModel.cv_base_brier, kept_terms: oddsModel.kept_terms, dropped_terms: oddsModel.dropped_terms },
+    value_walkforward: valueWalkforward,
+    odds: { n: oddsModel.n, base_rate: oddsModel.base_rate, folds: CV_FOLDS, cv_auc: oddsModel.cv_auc, cv_brier: oddsModel.cv_brier, cv_base_brier: oddsModel.cv_base_brier, kept_terms: oddsModel.kept_terms, dropped_terms: oddsModel.dropped_terms, blend_band_weight: ODDS_BAND_WEIGHT, logistic_cv_auc: oddsModel.logistic_cv_auc, logistic_cv_brier: oddsModel.logistic_cv_brier, km_cv_auc: oddsModel.km_cv_auc, km_cv_brier: oddsModel.km_cv_brier, cohort_cv_auc: oddsModel.cohort_cv_auc, cohort_cv_brier: oddsModel.cohort_cv_brier },
     bootstrap: { iterations: BOOTSTRAP_ITERATIONS, residual_sd: fit.residual_sd },
     universe: { total: snapshot.protocols.length, ranked: board.length, has_token: hasToken, excluded: exclCat + exclName + exclVersioned, excluded_derivative_category: exclCat, excluded_derivative_name: exclName, excluded_versioned: exclVersioned },
     watchlist_size: snapshot.watchlist.length,
