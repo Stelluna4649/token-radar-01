@@ -1,20 +1,12 @@
-// Token Radar's model, carried in the page (model radar-6).
-//
-// This file is the model's core — the screen, the comparables fit, the launch-odds fit and
-// the board's assembly — in plain JavaScript, so the dashboard itself runs it. app.js calls
-// buildBoard() at load on the snapshot data.js carries, and the integrity strip checks the
-// refit against the board main.ts wrote. lib/model.ts holds the same model for the program
-// that writes board.json; the strip fails loudly if the two ever drift.
-//
-// What does NOT run here, by design: the validation scans — the cross-validations, the term
-// ablation that chose the odds terms, the residual bootstrap behind each row's bands. Those
-// are measurements over the fitted model, run once in Node and printed from data.js as the
-// measured numbers they are; the page says so beside them. The fits themselves — every
-// coefficient the board's numbers come from — are recomputed here, from the snapshot, at load.
-// Farm plan step texts are content, not model: they ship in board.json. The verdicts that
-// gate them — fitted odds against the plan's gas and minutes — are derived here (farmVerdict).
-// A plain script, not a module, so the offline page runs anywhere with no build step:
-// it leaves its entry points on window.RADAR_MODEL.
+// Token Radar's model, carried in the page (model radar-6): the screen, the comparables
+// fit, the launch-odds fit and the board's assembly, in plain JavaScript. app.js calls
+// buildBoard() at load on the snapshot data.js carries; the integrity strip checks the
+// refit against main.ts's board (lib/model.ts holds the same model; the strip fails
+// loudly if they drift). The validation scans — cross-validations, the term ablation,
+// the residual bootstrap — do NOT run here: measurements over the fit, run once in Node
+// and printed from data.js as such; the fits themselves are recomputed here. Farm step
+// texts are content and ship in board.json; their verdicts are derived here (farmVerdict).
+// Entry points on window.RADAR_MODEL.
 window.RADAR_MODEL = (function () {
   'use strict';
 
@@ -23,12 +15,11 @@ window.RADAR_MODEL = (function () {
   var BAND_WEIGHT = 0.15;
   /** How many age bands the cohort curve pools. */
   var BAND_COUNT = 8;
-  /** Shrinkage for a category's or a share's launch rate: (launched + k x base) / (n + k). */
+  /** Shrinkage for a launch rate: (launched + k x base) / (n + k). */
   var ODDS_CAT_SHRINK = 8;
   /** The odds model's ridge strength, on standardized features. */
   var ODDS_RIDGE = 1;
-  /** Launch odds at or above this make a plan worth running actively; at or above
-   * MARGINAL_MIN_ODDS, worth holding passively; below it, a wait. */
+  /** Odds at or above FARM_MIN_ODDS: run the plan; at or above MARGINAL_MIN_ODDS: hold it; below: wait. */
   var FARM_MIN_ODDS = 0.3;
   var MARGINAL_MIN_ODDS = 0.15;
 
@@ -41,7 +32,7 @@ window.RADAR_MODEL = (function () {
     var mid = Math.floor(sorted.length / 2);
     return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
   }
-  /** A whole day count from listedAt to asOf, clamped at zero; null when either date is absent or bad. */
+  /** Days from listedAt to asOf, clamped at zero; null when a date is absent or bad. */
   function ageDays(asOf, listedAt) {
     if (listedAt === null) return null;
     var a = Date.parse(asOf + 'T00:00:00Z');
@@ -49,18 +40,18 @@ window.RADAR_MODEL = (function () {
     if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
     return Math.max(0, Math.floor((a - b) / DAY_MS));
   }
-  // ---- The screen -----------------------------------------------------------
+  // ---- The screen ----
 
   /** A name ending in a release marker is a pool of another protocol. */
   var VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
-  /** Categories that are a product of another protocol's token, or an exchange itself. */
+  /** Categories that are a product of another protocol's token, or an exchange. */
   var DERIVATIVE_CATEGORIES = ['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'CEX'];
   /** Names beginning with an exchange's name: its own product, not a launch candidate. */
   var EXCHANGE_PREFIXES = ['Binance', 'Coinbase', 'Bybit', 'Kraken', 'Bitget', 'OKX', 'Bitfinex', 'Gemini'];
 
   /** Whether a protocol records no token at all (a non-positive cap is no cap). */
   function isPreToken(p) { return (p.mcap_usd === null || p.mcap_usd <= 0) && p.gecko_id === null && p.symbol === null; }
-  /** Whether a protocol is a wrapped, staked or bridged product of a token that already trades. */
+  /** Whether a protocol is a wrapped, staked or bridged product of a traded token. */
   function isDerivativeProduct(p) {
     if (p.category !== null && DERIVATIVE_CATEGORIES.indexOf(p.category) >= 0) return true;
     var words = p.name.toLowerCase().split(/[^a-z]+/);
@@ -69,18 +60,18 @@ window.RADAR_MODEL = (function () {
   }
   /** Whether the board may rank a protocol: pre-token, not a derivative, not versioned. */
   function isRankable(p) { return isPreToken(p) && !isDerivativeProduct(p) && !VERSIONED.test(p.name); }
-  /** Whether a traded protocol belongs in the comparables: not itself a derivative product. */
+  /** Whether a traded protocol is a clean comparable: not itself a derivative. */
   function isCleanComp(p) { return p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0 && !isDerivativeProduct(p); }
 
-  // ---- The value model: a comparables line on the snapshot's own figures -----
+  // ---- The value model: a comparables line on the snapshot's own figures ----
   //
-  // The value follows from the three figures the snapshot itself carries: TVL (the size
-  // curve), seven-day growth (a clamped multiplier) and how long the protocol has run with
-  // no token (the maturity multiplier). A category offset — each category's median gap to
-  // the line, shrunk toward zero — corrects the line; it is a correction, not the driver.
-  // No protocol's name appears in this file: screen, fit and odds read only the record.
+  // The value follows from the snapshot's three own figures: TVL (the size curve),
+  // seven-day growth (a clamped multiplier) and time run with no token (the maturity
+  // multiplier). A category offset — each category's median gap to the line, shrunk
+  // toward zero — corrects the line; it does not drive it. No protocol's name appears
+  // in this file: screen, fit and odds read only the record.
 
-  /** Fit the comparables line to a set of traded protocols, with each category's shrunk offset. */
+  /** Fit the comparables line, with each category's shrunk offset. */
   function fitCompsOn(traded, model) {
     var xs = traded.map(function (p) { return Math.log(p.tvl_usd); });
     var ys = traded.map(function (p) { return Math.log(p.mcap_usd); });
@@ -122,28 +113,26 @@ window.RADAR_MODEL = (function () {
     return { implied: implied, base: base, offset: offset, comps: comps, growthPct: growthPct, growthMult: growthMult, maturityMult: maturityMult, age: age };
   }
 
-  // ---- The launch-odds model ------------------------------------------------
+  // ---- The launch-odds model ----
   //
   // A logistic regression of "has launched" on a protocol's own record and its relations,
-  // blended with the nonparametric age-cohort curve below. The terms are the ones the
-  // two-test ablation kept (printed from data.js); the fit itself runs here on every load.
-  // Family and chain facts are computed from the other protocols only: no case prices itself.
+  // blended with the age-cohort curve below. The terms are the ones the two-test ablation
+  // kept (printed from data.js); the fit runs here. Family and chain facts use the
+  // other protocols only: no case prices itself.
 
   /** A protocol's brand: its name's first word, lowercased. */
   function brandKey(p) {
     var words = p.name.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
     return words.length > 0 ? words[0] : '';
   }
-  // Brand keys are recomputed inside the family scans; this memo is a pure cache over
-  // immutable names — no arithmetic changes, only how long the refit takes.
+  // A pure cache over immutable names: no arithmetic changes, only refit speed.
   var brandMemo = new Map();
   function brandOf(p) {
     var k = brandMemo.get(p.slug);
     if (k === undefined) { k = brandKey(p); brandMemo.set(p.slug, k); }
     return k;
   }
-  /** A category's launch propensity over a set of cases, shrunk toward the base rate;
-   * `exclude` leaves one case out, so a case never prices its own category. */  function categoryPropensity(cases, category, exclude) {
+  /** A category's launch propensity, shrunk toward the base rate; `exclude` leaves one case out. */  function categoryPropensity(cases, category, exclude) {
     var total = 0, totalLaunched = 0, n = 0, launched = 0;
     for (var i = 0; i < cases.length; i++) {
       var c = cases[i];
@@ -155,8 +144,7 @@ window.RADAR_MODEL = (function () {
     if (n === 0) return base;
     return (launched + ODDS_CAT_SHRINK * base) / (n + ODDS_CAT_SHRINK);
   }
-  /** A case's family record over a pool, itself excluded: whether any sibling records a
-   * token, what share of the family does, and how many sibling products the brand runs. */
+  /** A case's family record over a pool, itself excluded: any sibling token, the family's launched share, the sibling count. */
   function familyStats(c, pool) {
     var key = brandOf(c.p);
     var others = 0, launched = 0;
@@ -181,9 +169,8 @@ window.RADAR_MODEL = (function () {
     return (launched + ODDS_CAT_SHRINK * base) / (n + ODDS_CAT_SHRINK);
   }
   function baseRateOf(cases) { return cases.reduce(function (s, o) { return s + o.launched; }, 0) / cases.length; }
-  /** A case's feature values for the shipped term set, keyed by term name. (The Node model
-   * also computes the two candidates the ablation dropped — ln(TVL) and any-chain share;
-   * the shipped fit never reads them, so they are not computed here.) */
+  /** A case's feature values for the shipped term set. (The Node model also computes the
+   * two dropped candidates — ln(TVL), any-chain share; the shipped fit never reads them.) */
   function oddsFeatures(c, cases, exclude) {
     var la = Math.log(c.age + 1);
     var fam = familyStats(c, cases);
@@ -200,7 +187,7 @@ window.RADAR_MODEL = (function () {
       chain_share: firstChain === undefined ? baseRateOf(cases) : shrunkShare(cases, function (o) { return o.p.chains[0] === firstChain; }, exclude)
     };
   }
-  /** Solve a small dense linear system by Gauss-Jordan elimination with partial pivoting. */
+  /** Solve a small dense linear system (Gauss-Jordan, partial pivoting). */
   function solveLinear(a, b) {
     var n = b.length;
     var m = a.map(function (row, i) { return row.concat([b[i]]); });
@@ -267,7 +254,7 @@ window.RADAR_MODEL = (function () {
     function bandOf(age) { var b = 0; while (b < edges.length && age > edges[b]) b++; return b; }
     var sums = new Array(BAND_COUNT).fill(0), ns = new Array(BAND_COUNT).fill(0), centreSum = new Array(BAND_COUNT).fill(0);
     train.forEach(function (c) { var b = bandOf(c.age); sums[b] += c.launched; ns[b] += 1; centreSum[b] += c.age; });
-    // Pool adjacent violators: merge neighbouring bands until the shares never fall with age.
+    // Pool adjacent violators until the shares never fall with age.
     var stack = [];
     sums.forEach(function (sum, idx) {
       var cur = { v: sum / Math.max(1, ns[idx]), w: Math.max(1, ns[idx]), to: idx };
@@ -292,9 +279,7 @@ window.RADAR_MODEL = (function () {
     };
   }
   /** The shipped odds fit: the logistic on the kept terms, blended with the cohort curve.
-   * Read as a cumulative curve F(age), the next-12-months odds are the conditional
-   * (F(age + 365) - F(age)) / (1 - F(age)), under the steady-state assumption the dashboard
-   * states beside the numbers. */
+   * Read as a cumulative F(age), the 12-month odds are (F(age + 365) - F(age)) / (1 - F(age)). */
   function fitOdds(protocols, asOf, keptTerms) {
     var cases = [];
     protocols.forEach(function (p) {
@@ -325,11 +310,11 @@ window.RADAR_MODEL = (function () {
     return { n: cases.length, launchedBy: launchedBy, odds12: odds12 };
   }
 
-  // ---- Farm verdicts ----------------------------------------------------------
+  // ---- Farm verdicts ----
   //
-  // A row's verdict and its plan's price tag, derived from its own record (TVL, age) and
-  // its fitted odds by the same rules main.ts writes into board.json — never from a list
-  // of names. The plan's cash cost is its gas, never the capital, which stays in the position.
+  // A row's verdict and its plan's price tag, from its own record (TVL, age) and fitted
+  // odds, by the same rules main.ts writes into board.json — never from a list of names.
+  // The plan's cash cost is its gas, never the capital, which stays in the position.
   /** How much capital one farm position needs, from the protocol's own TVL. */
   function capitalFor(p) {
     if (p.tvl_usd >= 5000000000) return 250;
@@ -356,12 +341,11 @@ window.RADAR_MODEL = (function () {
     return { verdict: 'WAIT', cash_cost_usd: cash, minutes_per_week: 10, reason: 'Only ' + pct + '% launch odds over the next 12 months: not worth $' + cash + ' of gas yet; re-check quarterly and farm it if the odds move.' };
   }
 
-  // ---- The board --------------------------------------------------------------
+  // ---- The board ----
 
   /** The whole board, refitted from the snapshot: the screen (the watchlist carried in by
-   * an explicit pass), both fits, the expected-value ranking, and every row's verdict.
-   * Bands are not recomputed here — they replay the fit's residuals in a bootstrap that
-   * runs in Node; data.js carries them, as it carries the farm plans' step texts. */
+   * an explicit pass), both fits, the expected-value ranking, every row's verdict. Bands
+   * are not recomputed here; data.js carries them, and the farm plans' step texts. */
   function buildBoard(protocols, watchlist, asOf, model, keptTerms) {
     var fit = fitCompsOn(protocols.filter(isCleanComp), model);
     var odds = fitOdds(protocols, asOf, keptTerms);
@@ -375,7 +359,7 @@ window.RADAR_MODEL = (function () {
       var v = impliedValue(p, asOf, fit, model);
       var ageForOdds = v.age === null ? model.unknown_age_days : v.age;
       var launchOdds = odds.odds12(p, ageForOdds);
-      // The board ranks by expected value: what the launch would be worth, weighted by the
+      // The board ranks by expected value: the if-launches value weighted by the
       // chance it happens in the next 12 months; the unweighted value rides along.
       var expected = Math.max(1, Math.round(v.implied * launchOdds));
       scored.push({ p: p, v: v, launchOdds: launchOdds, expected: expected });

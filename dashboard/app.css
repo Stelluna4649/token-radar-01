@@ -1,6 +1,5 @@
-/* Token Radar's plain theme: cream canvas, navy band, gold accents. Everything else is
-   spacing, a hairline and a type step. The cover keeps its headline large — the board and
-   the detail column start on the first screen. */
+/* Token Radar's plain theme: cream canvas, navy band, gold accents; everything else is
+   spacing, a hairline and a type step. */
 :root {
   --cv: #f4efe2; --sf: #ffffff; --ink: #16211c; --mu: #5f6f67; --bd: #ddd5bf;
   --ac: #0f7a5a; --navy: #152a45; --ns: #33506e; --gold: #b8860b; --ng: #b23b2e;
