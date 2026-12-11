@@ -96,6 +96,10 @@ tbody tr[data-selected="true"] { background: color-mix(in srgb, var(--accent) 8%
 .implied { display: flex; align-items: center; gap: var(--step-2); }
 .status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.verdict { display: inline-block; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; white-space: nowrap; }
+.v-farm { color: var(--accent); border-color: var(--accent); }
+.v-marginal { color: var(--muted); }
+.v-wait { color: var(--negative); }
 
 .universe { margin-top: var(--step-4); padding: var(--step-4) var(--step-5); }
 .universe h2 { font-size: 16px; margin-bottom: var(--step-3); }
