@@ -1,5 +1,9 @@
 # Token Launch Radar — radar-3
 
+[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/Stelluna4649/token-radar-01/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/Stelluna4649/token-radar-01/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+
 A token launch radar built for make.fun's "Build the best token launch radar" bounty ($1,325 in USDC).
 
 It reads the sealed DefiLlama snapshot (758 protocols, as of 2026-11-14), screens for protocols that still record no token and are not a wrapped or staked product of one that trades (198 ranked, watchlist 40/40 covered, all 758 accounted for), and ranks them by implied launch value.
