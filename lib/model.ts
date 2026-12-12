@@ -1455,9 +1455,53 @@ function weeklyActionFor(p: SnapshotProtocol, chain: string, capital: string): s
   return `${stem}add a small top-up from within the $${capital} plan capital to your position on ${name}.`;
 }
 
+/** Getting the ticket onto the protocol's chain, before any position is opened. */
+function fundStepFor(p: SnapshotProtocol, chain: string, capital: string): string {
+  const c = (p.category ?? '').toLowerCase();
+  if (c.includes('bridge')) return `Check ${p.name}'s route, fee and size limits to ${chain} in its own app, bridge a small test amount first, then bridge the rest of the $${capital} the same way.`;
+  if (c.includes('staking') || c.includes('restak')) return `Move the $${capital} to ${chain}, confirming the network and token contract in ${p.name}'s own app, with a small test transfer first; then swap into the chain's staking asset and set a gas-price cap so setup stays in budget.`;
+  return `Move the $${capital} of plan capital to ${chain}, confirming the network and token contract in ${p.name}'s own app, with a small test transfer first; set a gas-price cap so the setup stays inside its gas budget.`;
+}
+
+/** The read-only check that the position is recorded, named for what the category can lose. */
+function verifyFor(p: SnapshotProtocol, capital: string): string {
+  const c = (p.category ?? '').toLowerCase();
+  const name = p.name;
+  const head = `Confirm ${name}'s own dashboard shows the full $${capital} position and record the transaction hash; approve only the exact amount and revoke any unused approval. `;
+  if (c.includes('basis')) return `${head}Note the two legs' sizes and the margin ratio, so a drift between them is visible at the weekly check.`;
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `${head}Note the health factor and the liquidation price, and keep a buffer you can top up from within the plan capital.`;
+  if (c.includes('perpetual') || c.includes('derivative')) return `${head}Note the margin ratio and liquidation price of the hedge, and keep the size small enough that funding cannot eat the ticket.`;
+  if (c.includes('dex') || c.includes('liquidity')) return `${head}Note your pool share and the pair's prices, so impermanent loss is measured against the deposit, not guessed.`;
+  if (c.includes('staking') || c.includes('restak')) return `${head}Note the receipt balance and its exchange rate, and check the unbonding period before you ever need the exit.`;
+  if (c.includes('prediction')) return `${head}Note the market, the side taken and its resolution date, so the position is never left to expire unnoticed.`;
+  if (c.includes('stable') || c.includes('btc')) return `${head}Check the minted or wrapped asset trades at its peg in the app's own pool, and note any redemption fee or delay.`;
+  if (c.includes('insurance')) return `${head}Note the cover's expiry date and what it pays on, and diary the renewal before it lapses.`;
+  return `${head}Note the deposit's value and any points balance the page already shows, as the baseline for the weekly check.`;
+}
+
+/** The weekly read-only maintenance check, paired with the weekly qualifying action. */
+function weeklyCheckFor(p: SnapshotProtocol): string {
+  const c = (p.category ?? '').toLowerCase();
+  const name = p.name;
+  const stem = 'Check the position once a week, in the same sitting: ';
+  const tail = ` and that ${name}'s TVL has not fallen 30% or more in a week, which is the exit rule below.`;
+  if (c.includes('basis')) return `${stem}the basis trade's two legs still offset, the margin ratio is safe, and funding has not turned against the short leg;${tail}`;
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `${stem}the health factor still clears your buffer — if it is closing on liquidation, spend that week's qualifying action on a collateral top-up instead;${tail}`;
+  if (c.includes('perpetual') || c.includes('derivative')) return `${stem}the hedge's margin ratio and funding cost, and shrink or close it if funding is eating the expected drop;${tail}`;
+  if (c.includes('dex') || c.includes('liquidity')) return `${stem}your pool share, the pair's price drift since deposit, and any rewards the pool has accrued;${tail}`;
+  if (c.includes('staking') || c.includes('restak')) return `${stem}the receipt balance is growing with rewards and the exchange rate has not slipped;${tail}`;
+  if (c.includes('prediction')) return `${stem}the market's odds and resolution date, and roll the position before it resolves if the hold is not over;${tail}`;
+  if (c.includes('curator') || c.includes('allocator') || c.includes('yield') || c.includes('index') || c.includes('farm') || c.includes('rwa')) return `${stem}the vault or position value against your deposit, its stated yield, and any change in what it holds;${tail}`;
+  return `${stem}the position's value and points balance against last week's log entry;${tail}`;
+}
+
 /**
- * A protocol's farm plan: six steps, each an action with a cost and a time. The plan is derived from
+ * A protocol's farm plan: nine steps, each an action with a cost and a time. The plan is derived from
  * the protocol's own record (category, chains, TVL, age), never from a hand-written list of names.
+ * The steps decompose the same budget the verdict prices — $3 wallet gas + $8 setup gas (split
+ * $3 funding / $5 position) + $2 a week, and 35 fixed minutes + 10 minutes a week (split 5 for the
+ * qualifying action, 5 for the maintenance check) — so the plan's own Cost/Time lines sum to the
+ * gas and Hands-on hours the board and detail print.
  */
 export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const chain = chainOf(p);
@@ -1471,14 +1515,29 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
       time: '5 minutes',
     },
     {
+      text: fundStepFor(p, chain, capital),
+      cost: 'about $3 of the $8 setup gas',
+      time: '5 minutes',
+    },
+    {
       text: action,
-      cost: `$${capital} of capital and about $8 of gas`,
-      time: '15 minutes to set up',
+      cost: `$${capital} of capital and about $5 of gas`,
+      time: '10 minutes to set up',
+    },
+    {
+      text: verifyFor(p, capital),
+      cost: 'no extra gas, the check is read-only',
+      time: '5 minutes',
     },
     {
       text: weeklyActionFor(p, chain, capital),
       cost: 'about $2 of gas a week',
-      time: '10 minutes a week',
+      time: '5 minutes a week',
+    },
+    {
+      text: weeklyCheckFor(p),
+      cost: 'no extra gas, the check is read-only',
+      time: '5 minutes a week',
     },
     {
       text: `Hold the position for at least ${hold} days so the activity is counted in more than one snapshot.`,
@@ -1486,12 +1545,12 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
       time: `${hold} days`,
     },
     {
-      text: `Before you withdraw, open the protocol's own points or rewards page and claim only from the link it publishes.`,
+      text: `Before you withdraw, open the protocol's own points or rewards page, check for a snapshot or claim window, and claim only from the link it publishes.`,
       cost: 'no fee to check, and never pay to claim',
-      time: '10 minutes',
+      time: '5 minutes',
     },
     {
-      text: `Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.`,
+      text: `Write the wallet, the dates, the points balance and every transaction in a farm log so you can repeat the position or unwind it.`,
       cost: 'nothing but the log',
       time: '5 minutes',
     },
