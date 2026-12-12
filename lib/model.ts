@@ -108,7 +108,7 @@ export const MODEL: ModelConstants = {
 };
 
 /** The model's version label: the dashboard names it and the rules quote it. */
-export const MODEL_VERSION = 'radar-6';
+export const MODEL_VERSION = 'radar-7';
 
 /** How many live-token protocols the Live token view carries, by market cap. */
 export const LIVE_ROWS = 24;
@@ -120,8 +120,9 @@ export interface FarmStep {
   time: string;
 }
 
-/** A farm verdict: whether a row's plan is worth running, what it costs in cash (gas, not the
- * capital, which stays in the position), and the one-line reason, which quotes its own numbers. */
+/** A farm verdict: whether the standard ticket's plan is worth running, what it costs in cash
+ * (gas, not the ticket, which stays in the position), and the one-line reason, which quotes
+ * its own numbers. */
 export interface FarmVerdict {
   verdict: 'FARM' | 'MARGINAL' | 'WAIT';
   cash_cost_usd: number;
@@ -1318,7 +1319,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     expected_value_usd: s.expected,
     value_interval_usd: intervals[i]!.value_interval,
     rank_interval: intervals[i]!.rank_interval,
-    farm_verdict: farmVerdict(s.p, s.age, launchOdds),
+    farm_verdict: farmVerdict(s.p, s.age, launchOdds, s.implied),
     farm_steps: farmSteps(s.p, s.age).map(stepText),
     };
   });
@@ -1340,13 +1341,19 @@ function chainOf(p: SnapshotProtocol): string {
   return p.chains.length > 0 ? (CHAIN_DISPLAY[p.chains[0]!] ?? p.chains[0]!) : 'its main chain';
 }
 
-/** How much capital one farm position needs, from the protocol's own TVL. */
-function capitalFor(p: SnapshotProtocol): number {
-  if (p.tvl_usd >= 5_000_000_000) return 250;
-  if (p.tvl_usd >= 1_000_000_000) return 150;
-  if (p.tvl_usd >= 100_000_000) return 100;
-  return 50;
-}
+/**
+ * The standard farm ticket every plan is priced on: one $25,000 deposit, held for the plan's
+ * hold (30 to 60 days by age), one qualifying action a week. One fixed size for every row, so
+ * verdicts compare like with like; the dashboard's grid reruns $1K, $5K and $100K tickets,
+ * where the gas and carry eat the share on almost every row.
+ */
+export const PLAN_DEPOSIT_USD = 25_000;
+/** The ticket as the step texts print it. */
+const PLAN_DEPOSIT_TEXT = '25,000';
+/** The T-bill carry charged on the ticket while it sits in the position, per year. */
+export const CARRY_RATE = 0.04;
+/** The middle set-aside case the verdict is graded at: 3% of the launch's value. */
+export const PLAN_SET_ASIDE = 0.03;
 
 /** How long to hold, from the protocol's age: younger protocols get a longer qualifying window. */
 function holdDaysFor(age: number | null): number {
@@ -1357,7 +1364,7 @@ function holdDaysFor(age: number | null): number {
 }
 
 /** The category's one action, in the words a farmer can follow. */
-function actionFor(p: SnapshotProtocol, capital: number, chain: string): string {
+function actionFor(p: SnapshotProtocol, capital: string, chain: string): string {
   const c = (p.category ?? '').toLowerCase();
   const name = p.name;
   if (c.includes('basis')) return `Deposit $${capital} of USDC as margin on ${name} and open the basis trade, long the spot asset and short the same size as a perpetual, and keep both legs open.`;
@@ -1376,7 +1383,7 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
 }
 
 /** The one weekly qualifying action, named for what the protocol's own category actually does. */
-function weeklyActionFor(p: SnapshotProtocol, chain: string, capital: number): string {
+function weeklyActionFor(p: SnapshotProtocol, chain: string, capital: string): string {
   const c = (p.category ?? '').toLowerCase();
   const name = p.name;
   const stem = 'Make one qualifying action each week: ';
@@ -1410,7 +1417,7 @@ function weeklyActionFor(p: SnapshotProtocol, chain: string, capital: number): s
  */
 export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const chain = chainOf(p);
-  const capital = capitalFor(p);
+  const capital = PLAN_DEPOSIT_TEXT;
   const hold = holdDaysFor(age);
   const action = actionFor(p, capital, chain);
   return [
@@ -1421,7 +1428,7 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
     },
     {
       text: action,
-      cost: `$${capital} of capital and about $${capital >= 150 ? 8 : 4} of gas`,
+      cost: `$${capital} of capital and about $8 of gas`,
       time: '15 minutes to set up',
     },
     {
@@ -1447,45 +1454,44 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   ];
 }
 
-/** Launch odds at or above this make a plan worth running actively. */
-export const FARM_MIN_ODDS = 0.3;
-/** Launch odds at or above this make a plan worth holding passively, below it a wait. */
-export const MARGINAL_MIN_ODDS = 0.15;
-
 /**
- * A row's farm verdict, from the same numbers its farm plan prints: the plan's cash cost is
- * its gas (the wallet's first transaction, the position's gas, and the weekly action's gas
- * over the hold), never the capital, which stays in the position. The verdict weighs that
- * cost and the weekly minutes against the odds model's 12-month launch probability: high
- * odds earn the weekly actions, middling odds earn a passive position, low odds earn a wait.
+ * A row's farm verdict, priced on the standard ticket: the expected share of a 3% set-aside
+ * of the launch's value, paid pro-rata to TVL supplied and weighted by the 12-month odds,
+ * against the plan's gas (the wallet's first transaction, the position's gas, and the weekly
+ * action's gas over the hold) and the T-bill carry on the ticket. FARM clears gas and carry,
+ * MARGINAL clears the gas alone, WAIT clears neither — so a FARM row is black on the same
+ * numbers the board and the detail print.
  */
-export function farmVerdict(p: SnapshotProtocol, age: number | null, odds: number): FarmVerdict {
-  const capital = capitalFor(p);
+export function farmVerdict(p: SnapshotProtocol, age: number | null, odds: number, valueIfLaunches: number): FarmVerdict {
   const hold = holdDaysFor(age);
   const weeks = Math.ceil(hold / 7);
-  const cash = 3 + (capital >= 150 ? 8 : 4) + 2 * weeks;
+  const cash = 3 + 8 + 2 * weeks;
+  const carry = (PLAN_DEPOSIT_USD * CARRY_RATE * hold) / 365;
+  const drop = (odds * valueIfLaunches * PLAN_SET_ASIDE * PLAN_DEPOSIT_USD) / (p.tvl_usd + PLAN_DEPOSIT_USD);
+  const net = drop - cash - carry;
   const pct = Math.round(odds * 100);
-  if (odds >= FARM_MIN_ODDS) {
+  const head = `On the $${PLAN_DEPOSIT_TEXT} ticket held ${hold} days, the modelled drop at a 3% set-aside is $${Math.round(drop)} in expectation (${pct}% odds)`;
+  if (net > 0) {
     return {
       verdict: 'FARM',
       cash_cost_usd: cash,
       minutes_per_week: 10,
-      reason: `${pct}% launch odds over the next 12 months against $${cash} of gas over the ${hold}-day hold: worth running the weekly actions.`,
+      reason: `${head}, clearing $${cash} of gas and $${Math.round(carry)} of T-bill carry with $${Math.round(net)} to spare: worth running the weekly actions.`,
     };
   }
-  if (odds >= MARGINAL_MIN_ODDS) {
+  if (drop > cash) {
     return {
       verdict: 'MARGINAL',
       cash_cost_usd: cash,
       minutes_per_week: 10,
-      reason: `${pct}% launch odds over the next 12 months: keep the $${capital} position open, but do not add actions beyond the weekly minimum.`,
+      reason: `${head}: it clears the $${cash} of gas but not the $${Math.round(carry)} of T-bill carry, so keep the position only if the capital has no better use.`,
     };
   }
   return {
     verdict: 'WAIT',
     cash_cost_usd: cash,
     minutes_per_week: 10,
-    reason: `Only ${pct}% launch odds over the next 12 months: not worth $${cash} of gas yet; re-check quarterly and farm it if the odds move.`,
+    reason: `${head}: it does not clear even the $${cash} of gas, so this ticket is not worth farming yet; re-check if the odds or the value move.`,
   };
 }
 
