@@ -128,7 +128,7 @@ return el('div', { class: 'kpi' }, el('b', { class: 'kpi-num num', text: value }
 return el('section', { class: 'cover' },
 el('h1', { text: DATA.board_size + ' pre-token protocols, ranked by expected launch value' }),
 el('p', { class: 'cover-sub', text: 'No-token protocols, excluding wrapped/staked/bridged products of traded tokens. Value fitted here from TVL, 7-day growth and years with no token, weighted by 12-month launch odds — a ranking signal, not a price target.' }),      el('div', { class: 'kpis' },
- kpi(w.wf_median_factor + 'x', 'WF median miss', 'fit before ' + w.split_at + '; blind on ' + w.comps + ' later listings (CV ' + v.cv_median_factor + 'x)'),
+ kpi(w.wf_clean_factor + 'x', 'WF miss: clean', 'n=' + w.wf_clean_n + ' · overall ' + w.wf_median_factor + 'x/' + w.comps + ' · derivative ' + w.wf_derivative_factor + 'x/' + w.wf_derivative_n),
  kpi(o.cv_auc, 'odds AUC (CV)', o.n + ' known-age protocols; folds never saw them'),
  kpi(o.cv_brier, 'Brier (CV)', 'vs ' + o.cv_base_brier + ' base rate (' + Math.round(o.base_rate * 1000) / 10 + '% launched)'),
  kpi(String(u.ranked), 'ranked here', 'of ' + u.total + ' snapshot protocols; accounted below'),
@@ -204,7 +204,7 @@ function chainName(c) { return c === 'Binance' ? 'BNB Chain' : c; }
 function carryFor(deposit, age) { return deposit * M.carryRate * M.holdDaysFor(age) / 365; }
 function dropAt(r, deposit, share) { return r.launch_odds_12m * r.value_if_launches_usd * (share / 100) * (deposit / (r.tvl_usd + deposit)); }
 function netAt(r, deposit, share) { return dropAt(r, deposit, share) - r.farm_cash_cost_usd - carryFor(deposit, r.age_days); }
-// Scenario repricing; $25K/5% = board.json's verdict.
+// Scenario repricing.
 function verdictAt(r, ticket, share) {
 if (ticket === undefined) ticket = state.ticket;
 if (share === undefined) share = state.share;
@@ -331,7 +331,7 @@ el('div', { class: 'model-grid' },
  term('Years with no token', 'maturity ' + m.maturity_floor + '×→' + (m.maturity_floor + m.maturity_range).toFixed(2) + '× over ' + m.maturity_days + 'd; unknown age = ' + m.unknown_age_days + 'd', 'kept', 't-kept'),
  term('Category offset', 'median gap, shrunk k=' + m.shrink_k + '; to category, not price', 'kept', 't-kept'),
  term('Flat median multiple', 'TVL cap $' + Math.round(DATA.value_flat.cap_usd / 1e6) + 'M: CV ' + DATA.value_flat.cv_median_factor + 'x, WF ' + DATA.value_flat.wf_median_factor + 'x vs line ' + v.cv_median_factor + 'x/' + w.wf_median_factor + 'x', 'not used', 't-dropped'),
- sub('In-sample median within ' + f.median_abs_factor + 'x (' + f.within_2x_pct + '% within 2x); ' + v.folds + '-fold miss ' + v.cv_median_factor + 'x; walk-forward ' + w.wf_median_factor + 'x overall (' + w.train + ' before ' + w.split_at + ', ' + w.comps + ' later; clean ' + w.wf_clean_factor + 'x/' + w.wf_clean_n + ', derivative ' + w.wf_derivative_factor + 'x/' + w.wf_derivative_n + '; all-comps was 3.11x).')
+ sub('In-sample within ' + f.median_abs_factor + 'x (' + f.within_2x_pct + '% within 2x); ' + v.folds + '-fold miss ' + v.cv_median_factor + 'x; walk-forward ' + w.wf_clean_factor + 'x clean comps (ranked kind, n=' + w.wf_clean_n + '; overall ' + w.wf_median_factor + 'x/' + w.comps + ', derivative ' + w.wf_derivative_factor + 'x/' + w.wf_derivative_n + '; ' + w.train + ' before ' + w.split_at + ', ' + w.comps + ' later; all-comps 3.11x).')
  ]),
  panel('Token odds — term by term', [
  term('ln(age since listing)', 'base: years with no token', 'the base', 't-fit'),
@@ -422,7 +422,7 @@ eq([
  ['Value if it launches', fmtUsd(row.value_if_launches_usd)],
  ['Effective multiple (if-launches / TVL)', Number(row.effective_multiple).toFixed(4) + 'x']
 ]),
-sub('Priced as if it traded like the ' + DATA.fit.comps + ' clean comparables, adjusted by category offset, growth and maturity. Walk-forward miss ' + w.wf_median_factor + 'x overall (clean ' + w.wf_clean_factor + 'x/' + w.wf_clean_n + ', derivative ' + w.wf_derivative_factor + 'x/' + w.wf_derivative_n + ').'),
+sub('Priced as if it traded like the ' + DATA.fit.comps + ' clean comparables, adjusted by category offset, growth and maturity. Walk-forward miss ' + w.wf_clean_factor + 'x on clean comps (the ranked kind; n=' + w.wf_clean_n + '; overall ' + w.wf_median_factor + 'x/' + w.comps + ', derivative ' + w.wf_derivative_factor + 'x/' + w.wf_derivative_n + ').'),
 sub('Model ' + DATA.model_version + ' runs on this page — refit priced this row at ' + (refit ? fmtUsd(refit.value_if_launches_usd) : 'n/a') + (refit && refit.value_if_launches_usd === row.value_if_launches_usd ? ', as board.json carries.' : ', differing from the board: stale data.')),
 sub(moves),
 sub('Tested, not used: ' + DATA.odds.ablation.filter(function (a) { return !a.kept; }).map(function (a) { return (({ ln_tvl: 'ln(TVL)', chain_any_share: 'any-chain token share' })[a.term] || a.term) + ' (Brier ' + a.slug_brier + ' random, ' + a.cohort_brier + ' cohort)'; }).join('; ') + ' — each failed one ablation test; neither moves the odds.')
