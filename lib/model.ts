@@ -1408,8 +1408,8 @@ const PLAN_DEPOSIT_TEXT = '25,000';
 export const CARRY_RATE = 0.04;
 /** The standard set-aside the verdict is graded at: 7.5% of the launch's value. Past airdrops
  * have often allocated on the order of 5-15% of supply to users and community, so 7.5% sits at
- * the low end of that range as a standard case; the dashboard's 5% and 3% chips rerun the
- * stricter cases and 1% the near-nothing one. */
+ * the low end of that range as a standard case; the dashboard's drop-share slider (1-15%,
+ * default 7.5% at its centre) reruns stricter cases down to 1% and the 15% top of the range. */
 export const PLAN_SET_ASIDE = 0.075;
 
 /** How long to hold, from the protocol's age: younger protocols get a longer qualifying window. */

@@ -73,7 +73,7 @@ if (params.get('p')) state.selected = params.get('p');
 if (params.get('category')) state.category = params.get('category');
 if (params.get('verdict')) state.verdict = params.get('verdict');
 if ([5000, 25000, 100000].indexOf(+params.get('ticket')) >= 0) state.ticket = +params.get('ticket');
-var sh = +params.get('share'); if (sh >= 1 && sh <= 10 && sh * 2 === R(sh * 2)) state.share = sh;
+var sh = +params.get('share'); if (sh >= 1 && sh <= 15 && sh * 2 === R(sh * 2)) state.share = sh;
 }
 function writeHash() {
 var params = new URLSearchParams();
@@ -187,7 +187,7 @@ DATA.rows.forEach(r => { vc[verdictAt(r)]++; });
 function chip(v) { var on = state.verdict === v; return el('button', { class: 'chip' + (on ? ' on' : ''), 'aria-pressed': on, onclick: () => { state.verdict = v; writeHash(); render(); } }, (v === 'all' ? 'All' : v) + ' ', el('b', { text: vc[v] })); }
 function scenChip(label, current, value, apply) { var on = current === value; return el('button', { class: 'chip' + (on ? ' on' : ''), 'aria-pressed': on, onclick: () => { apply(value); writeHash(); render(); } }, label); }
 var shareLabel = el('label', { for: 'share', text: 'Drop share ' + state.share + '%' });
-var slider = el('input', { type: 'range', id: 'share', min: 1, max: 10, step: 0.5, value: state.share, 'aria-label': 'Drop share %' });
+var slider = el('input', { type: 'range', id: 'share', min: 1, max: 15, step: 0.5, value: state.share, 'aria-label': 'Drop share %' });
 slider.addEventListener('input', () => { shareLabel.textContent = 'Drop share ' + slider.value + '%'; });
 slider.addEventListener('change', () => { state.share = +slider.value; writeHash(); render(); document.getElementById('share').focus(); });
 return el('div', 'controls',
@@ -197,7 +197,7 @@ makeSelect('chain', 'Chain', [['all', 'All']].concat(chains.map(c => [c, chainNa
 el('div', 'field', el('label', { text: 'Verdict' }), el('div', 'chips', ['all', 'FARM', 'MARGINAL', 'WAIT', 'SKIP'].map(chip))),
 el('div', 'field', el('label', { text: 'Ticket' }), el('div', 'chips', [5000, 25000, 100000].map(t => scenChip('$' + t / 1000 + 'K', state.ticket, t, v => { state.ticket = v; })))),
 el('div', 'field', shareLabel, slider),
-el('span', { class: 'sub', text: '1–10% · stricter 3/5%' }),
+el('span', { class: 'sub', text: '1–15% · past drops ~5–15%' }),
 el('span', { class: 'count', text: 'FARM by ticket at ' + state.share + '%: $5K → ' + farmCount(5000) + ' · $25K → ' + farmCount(25000) + ' · $100K → ' + farmCount(100000) }),
 el('button', { class: 'chip', text: 'Export CSV', onclick: () => download('csv') }),
 el('button', { class: 'chip', text: 'Export JSON', onclick: () => download('json') })
@@ -324,7 +324,7 @@ tbody.appendChild(tr);
 });
 return el('div', 'panel', summary,
 el('div', 'table-wrap', el('table', null,
-el('caption', { class: 'sub', text: 'Watchlist badged. Net/hour: $' + state.ticket / 1000 + 'K ticket at ' + state.share + '% set-aside, pro-rata to TVL, odds-weighted, less gas+4%/yr carry. FARM clears $85/h after gas+carry; MARGINAL net-positive under it; WAIT clears gas alone; SKIP neither. 7.5% set-aside: past airdrops often gave ~5–15% to users/community; 7.5% sits at the low end, and the slider reaches stricter 3%/5% cases.' }),
+el('caption', { class: 'sub', text: 'Watchlist badged. Net/hour: $' + state.ticket / 1000 + 'K ticket at ' + state.share + '% set-aside, pro-rata to TVL, odds-weighted, less gas+4%/yr carry. FARM clears $85/h after gas+carry; MARGINAL net-positive under it; WAIT clears gas alone; SKIP neither. 7.5% set-aside: past airdrops often gave ~5–15% to users/community; 7.5% sits at the low end; the slider spans stricter 3%/5% to that 15% top.' }),
 el('thead', null, el('tr', null,
 sortHeader('implied', 'Rank'), sortHeader('name', 'Protocol'), sortHeader('tvl', 'TVL'), sortHeader('growth', '7d'), sortHeader('age', 'Age'),
 sortHeader('implied', 'Implied value'), sortHeader('odds', '12m odds'), sortHeader('expected', 'If launches'),
