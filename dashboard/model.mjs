@@ -130,7 +130,8 @@ chg: Math.min(50, Math.max(-30, finite(c.p.change_7d, 0))),
 sib_any: fam.any,
 sib_share: fam.share,
 fam_n: fam.n,
-chain_share: firstChain === undefined ? baseRateOf(cases) : shrunkShare(cases, function (o) { return o.p.chains[0] === firstChain; }, exclude)
+chain_share: firstChain === undefined ? baseRateOf(cases) : shrunkShare(cases, function (o) { return o.p.chains[0] === firstChain; }, exclude),
+versioned: +VERSIONED.test(c.p.name)
 };
 }
 function solveLinear(a, b) {

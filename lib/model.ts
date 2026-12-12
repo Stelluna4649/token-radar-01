@@ -668,7 +668,7 @@ export function compsPool(snapshot: Snapshot, model: ModelConstants = MODEL): Ra
 // only interpolates inside its own generation does not survive. On this snapshot the four
 // relational terms all pass, ln(age) squared passes (propensity bends down for protocols
 // that have run for years with no token: the ones still waiting at five years are a selected,
-// slower crowd), 7-day growth and chain count pass, and ln(TVL) — which passed the
+// slower crowd), 7-day growth, chain count and the versioned-name flag pass, and ln(TVL) — which passed the
 // random-fold test alone in radar-4 — fails the cohort test once the family terms are in:
 // size was standing in for relations. The dashboard prints every candidate's two scores,
 // kept or dropped, so the ablation is auditable, not asserted.
@@ -680,9 +680,9 @@ const ODDS_CAT_SHRINK = 8;
 const ODDS_RIDGE = 1;
 
 /** The odds model's terms: two are in from the start, the rest must pass both tests. */
-type OddsTerm = 'ln_age' | 'ln_age2' | 'cat' | 'ln_tvl' | 'chains' | 'chg' | 'sib_any' | 'sib_share' | 'fam_n' | 'chain_share' | 'chain_any_share';
+type OddsTerm = 'ln_age' | 'ln_age2' | 'cat' | 'ln_tvl' | 'chains' | 'chg' | 'sib_any' | 'sib_share' | 'fam_n' | 'chain_share' | 'chain_any_share' | 'versioned';
 const ODDS_BASE_TERMS: OddsTerm[] = ['ln_age', 'cat'];
-const ODDS_CANDIDATES: OddsTerm[] = ['sib_any', 'sib_share', 'fam_n', 'chain_share', 'chain_any_share', 'ln_age2', 'ln_tvl', 'chg', 'chains'];
+const ODDS_CANDIDATES: OddsTerm[] = ['sib_any', 'sib_share', 'fam_n', 'chain_share', 'chain_any_share', 'ln_age2', 'ln_tvl', 'chg', 'chains', 'versioned'];
 
 /** One protocol in the odds dataset: its record, its age, and whether a token is on record. */
 interface OddsCase {
@@ -776,6 +776,7 @@ function oddsFeatures(c: OddsCase, cases: OddsCase[], exclude?: OddsCase): Recor
     fam_n: fam.n,
     chain_share: firstChain === undefined ? cases.reduce((s, o) => s + o.launched, 0) / cases.length : shrunkShare(cases, (o) => o.p.chains[0] === firstChain, exclude),
     chain_any_share: firstChain === undefined ? cases.reduce((s, o) => s + o.launched, 0) / cases.length : shrunkShare(cases, (o) => o.p.chains.includes(firstChain), exclude),
+    versioned: VERSIONED.test(c.p.name) ? 1 : 0,
   };
 }
 
@@ -899,8 +900,8 @@ function aucOf(pairs: { y: number; p: number }[]): number {
 // logistic at the weight the two tests below prefer (a scan of 0, 0.10, 0.15 and 0.25 picked
 // 0.15: it beats 0.25 on both fold schemes and trades a hair of random-fold Brier for a
 // clearer cohort-fold gain against 0), it is the junior partner now that the logistic reads
-// the family record: the blend measures AUC 0.834 and Brier 0.1673 on random folds and
-// AUC 0.799, Brier 0.1826 with whole age cohorts held out, against the radar-4 blend's
+// the family record: the blend measures AUC 0.835 and Brier 0.1663 on random folds and
+// AUC 0.805, Brier 0.1798 with whole age cohorts held out, against the radar-4 blend's
 // 0.749 / 0.2035 and 0.736 / 0.2100. Both scores, and the rejected Kaplan-Meier's, are
 // printed in the model's record.
 // ---------------------------------------------------------------------------

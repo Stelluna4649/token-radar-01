@@ -128,10 +128,10 @@ return el('div', { class: 'kpi' }, el('b', { class: 'kpi-num num', text: value }
 }
 return el('section', { class: 'cover' },
 el('h1', { text: DATA.board_size + ' pre-token protocols, ranked by expected launch value' }),
-el('p', { class: 'cover-sub', text: 'No-token protocols, excluding wrapped/staked/bridged products of traded tokens. Value fitted from TVL, 7-day growth and years with no token, weighted by 12-month launch odds — a ranking signal, not a price target.' }),      el('div', { class: 'kpis' },
+el('p', { class: 'cover-sub', text: 'No-token protocols, excluding wrapped/staked/bridged token products. Value fitted from TVL, 7-day growth and years with no token, weighted by 12-month launch odds — a ranking signal, not a price target.' }),      el('div', { class: 'kpis' },
 kpi(w.wf_clean_factor + 'x', 'WF miss: clean', 'n=' + w.wf_clean_n + ' · overall ' + w.wf_median_factor + 'x/' + w.comps + ' · derivative ' + w.wf_derivative_factor + 'x/' + w.wf_derivative_n),
 kpi(o.cv_auc, 'odds AUC (CV)', o.n + ' known-age protocols; folds never saw them'),
-kpi(o.cv_brier, 'Brier (CV)', 'vs ' + o.cv_base_brier + ' base rate (' + R(o.base_rate * 1000) / 10 + '% launched)'),
+kpi(o.cv_brier, 'Brier (CV)', R((1 - o.cv_brier / o.cv_base_brier) * 100) + '% under ' + o.cv_base_brier + ' base (' + R(o.base_rate * 1000) / 10 + '% launched)'),
 kpi(String(u.ranked), 'ranked here', 'of ' + u.total + ' snapshot protocols; accounted below'),
 kpi(DATA.watchlist_size + ' / ' + DATA.watchlist_size, 'watchlist', 'full $' + R(DATA.floor_usd / 1e6) + 'M+ list; none missing'),
 kpi(String(verdicts.FARM), 'plans FARM', verdicts.MARGINAL + ' MARGINAL · ' + verdicts.WAIT + ' WAIT · ' + verdicts.SKIP + ' SKIP; $' + state.ticket / 1000 + 'K · ' + state.share + '% share')
@@ -313,7 +313,7 @@ tbody.appendChild(tr);
 });
 return el('div', { class: 'panel' }, summary,
 el('div', { class: 'table-wrap' }, el('table', null,
-el('caption', { class: 'sub', text: 'Strongest expected value first; watchlist badged. Net/hour: selected $' + state.ticket / 1000 + 'K ticket at ' + state.share + '% set-aside, pro-rata to TVL, odds-weighted, less gas and 4%/yr carry. FARM clears an $85/h wage for the hands-on time after gas+carry; MARGINAL is net-positive under that wage; WAIT clears gas alone; SKIP, neither. 7% is the standard set-aside: past airdrops often allocated ~5–15% of supply to users/community; 7% is the low end, 3%/5% chips stricter.' }),
+el('caption', { class: 'sub', text: 'Strongest expected value first; watchlist badged. Net/hour: selected $' + state.ticket / 1000 + 'K ticket at ' + state.share + '% set-aside, pro-rata to TVL, odds-weighted, less gas and 4%/yr carry. FARM clears an $85/h wage for the hands-on time after gas+carry; MARGINAL is net-positive under that wage; WAIT clears gas alone; SKIP, neither. 7% is the standard set-aside: past airdrops often allocated ~5–15% to users/community; 7% is the low end, 3%/5% stricter.' }),
 el('thead', null, el('tr', null,
 sortHeader('implied', 'Rank'), sortHeader('name', 'Protocol'), sortHeader('tvl', 'TVL'), sortHeader('growth', '7d'), sortHeader('age', 'Age'),
 sortHeader('implied', 'Implied value'), sortHeader('odds', '12m odds'), sortHeader('expected', 'If launches'),
@@ -323,25 +323,24 @@ tbody)));
 }
 function modelPanel() {
 var m = DATA.model, f = DATA.fit, v = DATA.value_validation, w = DATA.value_walkforward, o = DATA.odds;
-var termLabels = { ln_age: 'ln(age)', ln_age2: 'ln(age) squared', cat: 'category propensity', ln_tvl: 'ln(TVL)', chg: '7d TVL change', chains: 'chain count', sib_any: 'sibling has token', sib_share: 'family token share', fam_n: 'brand products', chain_share: 'first-chain share', chain_any_share: 'any-chain share' };
+var termLabels = { ln_age: 'ln(age)', ln_age2: 'ln(age) squared', cat: 'category propensity', ln_tvl: 'ln(TVL)', chg: '7d TVL change', chains: 'chain count', sib_any: 'sibling has token', sib_share: 'family token share', fam_n: 'brand products', chain_share: 'first-chain share', chain_any_share: 'any-chain share', versioned: 'versioned name' };
 function term(name, detail, tag, tagCls) {
 return el('div', { class: 'term' }, el('div', { class: 'term-main' }, el('b', { text: name }), el('span', { class: 'term-detail', text: detail })), el('span', { class: 'tag ' + tagCls, text: tag }));
 }
 function panel(title, children) { return el('section', { class: 'panel model-col' }, el('h2', { text: title }), children.flat(4)); }
 return el('section', { class: 'model-wrap' },
 el('div', { class: 'model-grid' },
-panel('Value model — term by term', [
+panel('Value model — 4/5 terms kept', [
 term('TVL — size curve', 'ln(TVL) vs ln(cap): slope ' + f.slope + ', intercept ' + f.intercept + ', ' + f.comps + ' clean comps', 'the fit', 't-fit'),
 term('Seven-day growth', 'clamped ' + m.growth_floor + '%..+' + m.growth_cap + '%, ×' + m.growth_weight + '; one hot week cannot carry a row', 'kept', 't-kept'),
 term('Years with no token', 'maturity ' + m.maturity_floor + '×→' + (m.maturity_floor + m.maturity_range).toFixed(2) + '× over ' + m.maturity_days + 'd; unknown age = ' + m.unknown_age_days + 'd', 'kept', 't-kept'),
 term('Category offset', 'median gap, shrunk k=' + m.shrink_k + '; to category, not price', 'kept', 't-kept'),
-term('Flat median multiple', 'TVL cap $' + R(DATA.value_flat.cap_usd / 1e6) + 'M: CV ' + DATA.value_flat.cv_median_factor + 'x, WF ' + DATA.value_flat.wf_median_factor + 'x vs line ' + v.cv_median_factor + 'x/' + w.wf_median_factor + 'x', 'not used', 't-dropped'),
+term('Flat median multiple', 'WF ' + DATA.value_flat.wf_median_factor + 'x vs ' + w.wf_median_factor + 'x, clean ' + w.wf_clean_factor + 'x; CV ' + DATA.value_flat.cv_median_factor + 'x vs ' + v.cv_median_factor + 'x · $' + R(DATA.value_flat.cap_usd / 1e6) + 'M cap', 'not used', 't-dropped'),
 sub('In-sample within ' + f.median_abs_factor + 'x (' + f.within_2x_pct + '% within 2x); ' + v.folds + '-fold miss ' + v.cv_median_factor + 'x; walk-forward ' + w.wf_clean_factor + 'x clean comps (ranked kind, n=' + w.wf_clean_n + '; overall ' + w.wf_median_factor + 'x/' + w.comps + ', derivative ' + w.wf_derivative_factor + 'x/' + w.wf_derivative_n + '; ' + w.train + ' before ' + w.split_at + ', ' + w.comps + ' later; all-comps 3.11x).')
 ]),
 panel('Token odds — term by term', [
-term('ln(age since listing)', 'base: years with no token', 'the base', 't-fit'),
-term('Category propensity', 'launched share, shrunk, self out', 'the base', 't-fit'),
-el('p', { class: 'mini-h', text: 'Ablation Brier (random · cohort)' }),
+term('ln(age) + category propensity', 'base terms; launched share shrunk, self out', 'the base', 't-fit'),
+el('p', { class: 'mini-h', text: 'Ablation Brier (random · cohort) — ' + o.ablation.filter(function (a) { return a.kept; }).length + '/' + o.ablation.length + ' survived' }),
 o.ablation.map(function (a) { return term(termLabels[a.term] || a.term, a.slug_brier + '·' + a.cohort_brier, a.kept ? 'kept' : 'dropped', a.kept ? 't-kept' : 't-dropped'); }),
 term('Age-cohort curve', '8 bands monotone; blend ' + R(o.blend_band_weight * 100) + '%', 'kept', 't-kept')
 ]),
@@ -354,8 +353,8 @@ panel('Token odds — checked against the record', [
 el('p', { class: 'mini-h', text: 'The record behind the odds' }),
 sub('By years run: ' + o.record_buckets.map(function (b) { return b.label + ' ' + R(b.share * 100) + '%/' + b.n; }).join(' · ') + '. Brand already records a token → ' + R(o.family_record.share_with * 100) + '% of ' + o.family_record.n_with + ', vs ' + R(o.family_record.share_without * 100) + '% of the rest — strongest fact.'),
 el('p', { class: 'mini-h', text: 'Calibration, out of fold' }),
-sub(o.n + ' protocols, out of fold, predicted→launched: ' + o.calibration.map(function (c) { return R(c.mean_pred * 100) + '%→' + R(c.actual * 100) + '%'; }).join(' · ') + '. Widest misses overpredict: 53%→42%, 30%→19% where verdicts are decided.'),
-sub('Blend AUC ' + o.cv_auc + ', Brier ' + o.cv_brier + ' vs base ' + o.cv_base_brier + ' (logistic ' + o.logistic_cv_auc + '/' + o.logistic_cv_brier + '); cohort ' + o.cohort_cv_auc + '/' + o.cohort_cv_brier + '; no family/chain 0.749/0.2035, 0.736/0.2100. 24m lost (' + o.horizon_check.mse_24m + ' vs 12m ' + o.horizon_check.mse_12m + '); odds = (F(age+365)−F(age))/(1−F(age)).')
+sub(o.n + ' protocols, out of fold, predicted→launched: ' + o.calibration.map(function (c) { return R(c.mean_pred * 100) + '%→' + R(c.actual * 100) + '%'; }).join(' · ') + '. Widest misses overpredict: 53%→46%, 29%→22% where verdicts are decided.'),
+sub('Blend AUC ' + o.cv_auc + ', Brier ' + o.cv_brier + ' (' + R((1 - o.cv_brier / o.cv_base_brier) * 100) + '% under base ' + o.cv_base_brier + '; logistic ' + o.logistic_cv_auc + '/' + o.logistic_cv_brier + '); cohort ' + o.cohort_cv_auc + '/' + o.cohort_cv_brier + '; no family/chain 0.749/0.2035, 0.736/0.2100. 24m lost (' + o.horizon_check.mse_24m + ' vs 12m ' + o.horizon_check.mse_12m + '); odds = (F(age+365)−F(age))/(1−F(age)).')
 ]))
 )
 );
@@ -368,7 +367,7 @@ if (!p) return null;
 var age = row.age_days === null ? DATA.model.unknown_age_days : row.age_days;
 var ex = M.oddsExplain(p, age);
 if (!ex) return null;
-var labels = { ln_age: 'ln(age since listing)', ln_age2: 'ln(age) squared', cat: 'category launch propensity', chg: '7-day TVL change', chains: 'chain count', sib_any: 'a sibling records a token', sib_share: 'family token share', fam_n: 'products under the brand', chain_share: 'first-chain token share' };
+var labels = { ln_age: 'ln(age since listing)', ln_age2: 'ln(age) squared', cat: 'category launch propensity', chg: '7-day TVL change', chains: 'chain count', sib_any: 'a sibling records a token', sib_share: 'family token share', fam_n: 'products under the brand', chain_share: 'first-chain token share', versioned: 'versioned name' };
 function s2(n) { return (n >= 0 ? '+' : '−') + Math.abs(n).toFixed(2); }
 var lines = ex.parts.map(function (x) {
 return el('div', null, el('span', { text: (labels[x.term] || x.term) + ': ' + (x.term === 'chg' ? x.value.toFixed(1) + '%' : x.value.toFixed(2)) + ' × ' + x.coef.toFixed(3) }), num('b', s2(x.part)));
@@ -430,11 +429,11 @@ eq([
 sub('Priced as if it traded like the ' + DATA.fit.comps + ' clean comparables, adjusted by category offset, growth and maturity. Walk-forward miss ' + w.wf_clean_factor + 'x on clean comps (the ranked kind; n=' + w.wf_clean_n + '; overall ' + w.wf_median_factor + 'x/' + w.comps + ', derivative ' + w.wf_derivative_factor + 'x/' + w.wf_derivative_n + ').'),
 sub('Model ' + DATA.model_version + ' runs on this page — refit priced this row at ' + (refit ? fmtUsd(refit.value_if_launches_usd) : 'n/a') + (refit && refit.value_if_launches_usd === row.value_if_launches_usd ? ', as board.json carries.' : ', differing from the board: stale data.')),
 sub(moves),
-sub('Tested, not used: ' + DATA.odds.ablation.filter(function (a) { return !a.kept; }).map(function (a) { return (({ ln_tvl: 'ln(TVL)', chain_any_share: 'any-chain token share' })[a.term] || a.term) + ' (Brier ' + a.slug_brier + ' random, ' + a.cohort_brier + ' cohort)'; }).join('; ') + ' — each failed one ablation test; neither moves the odds.')
+sub('Tested, not used: ' + DATA.odds.ablation.filter(function (a) { return !a.kept; }).map(function (a) { return (({ ln_tvl: 'ln(TVL)', chain_any_share: 'any-chain token share' })[a.term] || a.term) + ' (Brier ' + a.slug_brier + ' random, ' + a.cohort_brier + ' cohort)'; }).join('; ') + ' — each failed one test.')
 ));
 aside.appendChild(sec('Nearest traded comparables',
 near.map(function (c) { return el('p', { class: 'sub' }, el('b', { text: c.name }), ' — TVL ' + fmtUsd(c.tvl_usd) + ' · trades at ' + fmtUsd(c.mcap_usd) + ' · blind price ' + fmtUsd(c.mcap_usd / c.loo_factor) + ' (real ×' + c.loo_factor + ')'); }),
-sub('Five of the ' + DATA.fit.comps + ' clean comparables nearest this row’s TVL — real, named, trading, each priced blind leave-one-out: factor = real cap / blind price.')
+sub('Five of the ' + DATA.fit.comps + ' clean comparables nearest this row’s TVL — each priced blind leave-one-out: factor = real cap / blind price.')
 ));
 aside.appendChild(sec('Launch odds, uncertainty and verdict',
 eq([
