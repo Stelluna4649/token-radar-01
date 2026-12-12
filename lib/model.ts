@@ -241,8 +241,8 @@ export interface CompsFit {
   median_abs_factor: number;
   within_2x_pct: number;
   within_3x_pct: number;
-  /** The signed log residuals of the traded protocols against the fit, and their spread:
-   * the bootstrap below resamples these, so a row's interval is the fit's own error, replayed. */
+  /** The signed log residuals of the traded protocols against the fit, and their spread.
+   * In-sample only: the row bands replay the wider out-of-fold errors instead (below). */
   residuals: number[];
   residual_sd: number;
 }
@@ -263,11 +263,11 @@ export interface RadarData {
   odds: { n: number; base_rate: number; folds: number; cv_auc: number; cv_brier: number; cv_base_brier: number; kept_terms: string[]; ablation: { term: string; slug_brier: number; cohort_brier: number; kept: boolean }[]; blend_band_weight: number; logistic_cv_auc: number; logistic_cv_brier: number; km_cv_auc: number; km_cv_brier: number; cohort_cv_auc: number; cohort_cv_brier: number; horizon_check: { mse_12m: number; mse_24m: number }; calibration: { n: number; mean_pred: number; actual: number }[]; record_buckets: { label: string; n: number; share: number }[]; family_record: { n_with: number; share_with: number; share_without: number } };
   /** The flat rival to the value model (one median multiple, TVL capped), scored on the same two tests. */
   value_flat: { cap_usd: number; cv_median_factor: number; wf_median_factor: number };
-  /** Out-of-fold coverage of the fit's own residual bands over the traded protocols. */
+  /** Nested-measured coverage of the calibrated bands over the traded protocols. */
   bands_coverage: { n: number; p25_75_pct: number; p10_90_pct: number };
   /** The clean comparables themselves, each with its leave-one-out blind-price factor. */
   comps_pool: { name: string; category: string | null; tvl_usd: number; mcap_usd: number; loo_factor: number }[];
-  /** The bootstrap that produced every row's rank and value intervals. */
+  /** The error bootstrap behind every row's rank and value intervals, and the blind errors' log spread. */
   bootstrap: { iterations: number; residual_sd: number };
   /** The whole snapshot, accounted for: every protocol is ranked, already trading, or excluded for a stated reason. */
   universe: { total: number; ranked: number; has_token: number; excluded: number; excluded_derivative_category: number; excluded_derivative_name: number; excluded_versioned: number; ranked_watchlist: number; ranked_offlist: number; ranked_early: number; token_priced: number; token_no_cap: number; out_bridge: number; out_liquid_staking: number; out_exchange: number; out_name_versioned: number };
@@ -535,27 +535,68 @@ export function flatValidation(snapshot: Snapshot, model: ModelConstants = MODEL
   };
 }
 
-/**
- * What the fit's own residual bands actually cover, out of fold: each fold's fit sets its
- * P25–P75 and P10–P90 residual bands, and the held-out traded protocols are checked against
- * them. Exact calibration would hold 50% and 80%; the printed numbers are the measured ones.
- */
-export function bandCoverage(snapshot: Snapshot, model: ModelConstants = MODEL): { n: number; p25_75_pct: number; p10_90_pct: number } {
-  const traded = snapshot.protocols
+/** Every traded protocol with a usable cap, slug-sorted: the pool the value tests price blind. */
+function tradedPool(snapshot: Snapshot): SnapshotProtocol[] {
+  return snapshot.protocols
     .filter((p) => p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0)
     .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
+}
+
+/**
+ * The model's blind-pricing errors over a traded pool, out of fold: five folds, each fitted
+ * on the clean comparables among the other four and pricing the held-out fold, derivatives
+ * included. Each error is log(actual cap / blind price) — the signed miss a row's band has
+ * to cover, measured the way the board is used rather than in sample, where the fit's own
+ * residuals flatter it (their spread is narrower than the blind errors').
+ */
+function blindErrors(pool: SnapshotProtocol[], model: ModelConstants): number[] {
+  const errors: number[] = [];
+  for (let fold = 0; fold < CV_FOLDS; fold++) {
+    const train = pool.filter((p, i) => i % CV_FOLDS !== fold && isCleanComp(p));
+    const test = pool.filter((_, i) => i % CV_FOLDS === fold);
+    const fit = fitCompsOn(train, model);
+    for (const p of test) {
+      const offset = p.category === null ? 0 : (fit.category_offset.get(p.category) ?? 0);
+      const predicted = Math.exp(fit.intercept + fit.slope * Math.log(p.tvl_usd) + offset);
+      errors.push(Math.log(p.mcap_usd! / predicted));
+    }
+  }
+  return errors;
+}
+
+/** The blind errors the row bands are calibrated on: every traded token priced out of fold. */
+export function bandCalibrationErrors(snapshot: Snapshot, model: ModelConstants = MODEL): number[] {
+  return blindErrors(tradedPool(snapshot), model);
+}
+
+/** The log spread (population sd, rounded as printed) of a set of signed log errors. */
+function errorSpread(errors: number[]): number {
+  const mean = errors.reduce((s, v) => s + v, 0) / errors.length;
+  return Math.round(Math.sqrt(errors.reduce((s, v) => s + (v - mean) ** 2, 0) / errors.length) * 1000) / 1000;
+}
+
+/**
+ * What the calibrated bands actually cover, measured nested so the calibration never sees
+ * the fold it is tested on: each outer fold's band offsets are the quantiles of the blind
+ * errors inside its training pool alone (an inner cross-fit), and the held-out traded
+ * protocols are checked against them. Exact calibration would hold 50% and 80%; the printed
+ * numbers are the measured ones. (Calibrating on the fit's in-sample residuals instead
+ * covered only 45.3% / 69.5% on this snapshot — the in-sample spread is too narrow.)
+ */
+export function bandCoverage(snapshot: Snapshot, model: ModelConstants = MODEL): { n: number; p25_75_pct: number; p10_90_pct: number } {
+  const traded = tradedPool(snapshot);
   let n = 0;
   let in25 = 0;
   let in10 = 0;
   for (let fold = 0; fold < CV_FOLDS; fold++) {
-    const train = traded.filter((p, i) => i % CV_FOLDS !== fold && isCleanComp(p));
+    const trainPool = traded.filter((_, i) => i % CV_FOLDS !== fold);
     const test = traded.filter((_, i) => i % CV_FOLDS === fold);
-    const fit = fitCompsOn(train, model);
-    const sortedResid = [...fit.residuals].sort((a, b) => a - b);
-    const q10 = quantile(sortedResid, 0.1);
-    const q25 = quantile(sortedResid, 0.25);
-    const q75 = quantile(sortedResid, 0.75);
-    const q90 = quantile(sortedResid, 0.9);
+    const fit = fitCompsOn(trainPool.filter(isCleanComp), model);
+    const inner = [...blindErrors(trainPool, model)].sort((a, b) => a - b);
+    const q10 = quantile(inner, 0.1);
+    const q25 = quantile(inner, 0.25);
+    const q75 = quantile(inner, 0.75);
+    const q90 = quantile(inner, 0.9);
     for (const p of test) {
       const offset = p.category === null ? 0 : (fit.category_offset.get(p.category) ?? 0);
       const predicted = Math.exp(fit.intercept + fit.slope * Math.log(p.tvl_usd) + offset);
@@ -1186,15 +1227,18 @@ export function fitOdds(snapshot: Snapshot): OddsModel {
 }
 
 // ---------------------------------------------------------------------------
-// The residual bootstrap (radar-5).
+// The error bootstrap (radar-5, recalibrated phase 22).
 //
-// A point estimate with no interval pretends the comps fit is exact; its own residuals say
-// otherwise (their spread is wide: TVL and category carry signal, not certainty). So every
-// row's interval replays those residuals against its expected value: draw one at random per
-// row, reprice, re-rank, and repeat BOOTSTRAP_ITERATIONS times with a fixed-seed PRNG, so the
-// run stays deterministic and two runs of main.ts write the same bytes. A row's band is the
-// 5th..95th percentile of its replayed values and ranks: the range the model's own error
-// puts it in.
+// A point estimate with no interval pretends the comps fit is exact; its blind-pricing
+// errors say otherwise (their spread is wide: TVL and category carry signal, not certainty).
+// So every row's interval replays the out-of-fold errors (bandCalibrationErrors — every
+// traded token priced by a fit that never saw it) against its expected value: draw one at
+// random per row, reprice, re-rank, and repeat BOOTSTRAP_ITERATIONS times with a fixed-seed
+// PRNG, so the run stays deterministic and two runs of main.ts write the same bytes. A row's
+// band is the 5th..95th percentile of its replayed values and ranks: the range the model's
+// own measured error puts it in. The in-sample residuals the first version replayed were too
+// narrow (45.3% / 69.5% measured coverage against 50% / 80% nominal); the blind errors are
+// the honest spread, and bandCoverage measures the calibrated bands nested.
 // ---------------------------------------------------------------------------
 
 /** How many bootstrap replays price every row's interval. */
@@ -1214,7 +1258,7 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/** Every scored row's 5th..95th percentile value and rank bands, from the residual bootstrap. */
+/** Every scored row's 5th..95th percentile value and rank bands, from the error bootstrap. */
 export function bootstrapIntervals(
   implied: number[],
   residuals: number[],
@@ -1281,7 +1325,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
   scored.sort((a, b) => b.expected - a.expected || b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
   const intervals = bootstrapIntervals(
     scored.map((s) => s.expected),
-    fit.residuals,
+    bandCalibrationErrors(snapshot, model),
   );
   return scored.map((s, i) => {
     const ageForOdds = s.age ?? model.unknown_age_days;
@@ -1608,7 +1652,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     value_flat: flatValidation(snapshot, model),
     bands_coverage: bandCoverage(snapshot, model),
     comps_pool: compsPool(snapshot, model),
-    bootstrap: { iterations: BOOTSTRAP_ITERATIONS, residual_sd: fit.residual_sd },
+    bootstrap: { iterations: BOOTSTRAP_ITERATIONS, residual_sd: errorSpread(bandCalibrationErrors(snapshot, model)) },
     universe: { total: snapshot.protocols.length, ranked: board.length, has_token: hasToken, excluded: exclCat + exclName + exclVersioned, excluded_derivative_category: exclCat, excluded_derivative_name: exclName, excluded_versioned: exclVersioned, ranked_watchlist: rankedWatchlist, ranked_offlist: rankedOfflist, ranked_early: rankedEarly, token_priced: tokenPriced, token_no_cap: hasToken - tokenPriced, out_bridge: outBridge, out_liquid_staking: outLiquid, out_exchange: outExchange, out_name_versioned: exclName + exclVersioned },
     watchlist_size: snapshot.watchlist.length,
     board_size: board.length,
