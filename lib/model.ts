@@ -1406,11 +1406,11 @@ export const PLAN_DEPOSIT_USD = 25_000;
 const PLAN_DEPOSIT_TEXT = '25,000';
 /** The T-bill carry charged on the ticket while it sits in the position, per year. */
 export const CARRY_RATE = 0.04;
-/** The standard set-aside the verdict is graded at: 7% of the launch's value. Past airdrops
- * have often allocated on the order of 5-15% of supply to users and community, so 7% sits at
+/** The standard set-aside the verdict is graded at: 7.5% of the launch's value. Past airdrops
+ * have often allocated on the order of 5-15% of supply to users and community, so 7.5% sits at
  * the low end of that range as a standard case; the dashboard's 5% and 3% chips rerun the
  * stricter cases and 1% the near-nothing one. */
-export const PLAN_SET_ASIDE = 0.07;
+export const PLAN_SET_ASIDE = 0.075;
 
 /** How long to hold, from the protocol's age: younger protocols get a longer qualifying window. */
 function holdDaysFor(age: number | null): number {
@@ -1571,7 +1571,7 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
 }
 
 /**
- * A row's farm verdict, priced on the standard ticket: the expected share of a 7% set-aside
+ * A row's farm verdict, priced on the standard ticket: the expected share of a 7.5% set-aside
  * of the launch's value, paid pro-rata to TVL supplied and weighted by the 12-month odds,
  * against the plan's gas (the wallet's first transaction, the position's gas, and the weekly
  * action's gas over the hold) and the T-bill carry on the ticket. Four grades: FARM clears
@@ -1588,7 +1588,7 @@ export function farmVerdict(p: SnapshotProtocol, age: number | null, odds: numbe
   const net = drop - cash - carry;
   const hourly = net / ((35 + weeks * 10) / 60);
   const pct = Math.round(odds * 100);
-  const head = `On the $${PLAN_DEPOSIT_TEXT} ticket held ${hold} days, the modelled drop at a 7% set-aside is $${Math.round(drop)} in expectation (${pct}% odds)`;
+  const head = `On the $${PLAN_DEPOSIT_TEXT} ticket held ${hold} days, the modelled drop at a 7.5% set-aside is $${Math.round(drop)} in expectation (${pct}% odds)`;
   if (hourly > 85) {
     return {
       verdict: 'FARM',
