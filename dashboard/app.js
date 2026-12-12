@@ -128,7 +128,7 @@ return el('div', 'kpi', el('b', { class: 'kpi-num num', text: value }), el('span
 }
 return el('section', 'cover',
 el('h1', { text: DATA.board_size + ' pre-token protocols, ranked by expected launch value' }),
-el('p', { class: 'cover-sub', text: 'No-token protocols, excluding wrapped/staked/bridged products. Value from TVL, 7-day growth and years with no token, weighted by 12-month launch odds — a signal, not a price target.' }),      el('div', 'kpis',
+el('p', { class: 'cover-sub', text: 'Excluding wrapped/staked/bridged products. Value from TVL, 7-day growth and years with no token, weighted by 12-month launch odds — a signal, not a price target.' }),      el('div', 'kpis',
 kpi(w.wf_clean_factor + 'x', 'WF miss: clean', 'n=' + w.wf_clean_n + ' · overall ' + w.wf_median_factor + 'x/' + w.comps + ' · derivative ' + w.wf_derivative_factor + 'x/' + w.wf_derivative_n),
 kpi(o.cv_auc, 'odds AUC (CV)', o.n + ' known-age protocols; folds never saw them'),
 kpi(o.cv_brier, 'Brier (CV)', R((1 - o.cv_brier / o.cv_base_brier) * 100) + '% under ' + o.cv_base_brier + ' base (' + R(o.base_rate * 1000) / 10 + '% launched)'),
@@ -309,7 +309,7 @@ onclick: () => { openDetail(r.slug); },
 onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(r.slug); } }
 },
 num('td', String(r.rank)),
-el('td', null, el('div', 'name', el('b', null, WL.has(r.slug) ? r.name + ' ' : r.name, WL.has(r.slug) ? el('span', { class: 'wl', text: 'watchlist' }) : null), el('span', { class: 'sub', text: (r.category || 'Other') + ' on ' + (r.chains[0] ? r.chains.slice(0, 2).map(chainName).join(', ') : 'an unnamed chain') }))),
+el('td', null, el('div', 'name', el('b', null, r.name + ' ', WL.has(r.slug) ? el('span', { class: 'wl', text: 'watchlist' }) : r.tvl_usd >= DATA.floor_usd ? el('span', { class: 'wl ol', text: 'off-list' }) : null), el('span', { class: 'sub', text: (r.category || 'Other') + ' on ' + (r.chains[0] ? r.chains.slice(0, 2).map(chainName).join(', ') : 'an unnamed chain') }))),
 num('td', fmtUsd(r.tvl_usd)),
 el('td', { class: 'num ' + (r.change_7d === null ? '' : r.change_7d >= 0 ? 'pos' : 'neg'), text: r.change_7d === null ? 'n/a' : fmtPct(r.change_7d) }),
 num('td', fmtAge(r.age_days)),
@@ -324,7 +324,7 @@ tbody.appendChild(tr);
 });
 return el('div', 'panel', summary,
 el('div', 'table-wrap', el('table', null,
-el('caption', { class: 'sub', text: 'Watchlist badged. Net/hour: $' + state.ticket / 1000 + 'K ticket at ' + state.share + '% set-aside, pro-rata to TVL, odds-weighted, less gas+4%/yr carry. FARM clears $85/h after gas+carry; MARGINAL net-positive under it; WAIT clears gas alone; SKIP neither. 7.5% set-aside: past airdrops often gave ~5–15% to users/community; 7.5% sits at the low end; the slider spans stricter 3%/5% to that 15% top.' }),
+el('caption', { class: 'sub', text: 'Watchlist gold; off-list green = over $50M floor, not listed. Net/hour: $' + state.ticket / 1000 + 'K ticket at ' + state.share + '% set-aside, pro-rata to TVL, odds-weighted, less gas+4%/yr carry. FARM clears $85/h after gas+carry; MARGINAL net-positive under it; WAIT clears gas alone; SKIP neither. 7.5% set-aside: past airdrops often gave ~5–15% to users/community; 7.5% sits at the low end; the slider spans stricter 3%/5% to that 15% top.' }),
 el('thead', null, el('tr', null,
 sortHeader('implied', 'Rank'), sortHeader('name', 'Protocol'), sortHeader('tvl', 'TVL'), sortHeader('growth', '7d'), sortHeader('age', 'Age'),
 sortHeader('implied', 'Implied value'), sortHeader('odds', '12m odds'), sortHeader('expected', 'If launches'),
@@ -366,7 +366,7 @@ el('div', { class: 'curve', html: '<svg viewBox="0 0 300 62" role="img" aria-lab
 sub('Brand with a token: ' + R(o.family_record.share_with * 100) + '% of ' + o.family_record.n_with + ' launched, vs ' + R(o.family_record.share_without * 100) + '% of the rest — strongest fact.'),
 el('p', { class: 'mini-h', text: 'Calibration, out of fold' }),
 sub(o.n + ' protocols, out of fold, predicted→launched: ' + o.calibration.map(c => R(c.mean_pred * 100) + '%→' + R(c.actual * 100) + '%').join(' · ') + '. Widest misses overpredict: 53%→46%, 29%→22% where verdicts are decided.'),
-sub('Blend AUC ' + o.cv_auc + ', Brier ' + o.cv_brier + ' (' + R((1 - o.cv_brier / o.cv_base_brier) * 100) + '% under base ' + o.cv_base_brier + '; logistic ' + o.logistic_cv_auc + '/' + o.logistic_cv_brier + '); cohort ' + o.cohort_cv_auc + '/' + o.cohort_cv_brier + '; no family/chain 0.749/0.2035, 0.736/0.2100. 24m lost (' + o.horizon_check.mse_24m + ' vs 12m ' + o.horizon_check.mse_12m + '); odds = (F(age+365)−F(age))/(1−F(age)).')
+sub('Blend AUC ' + o.cv_auc + ', Brier ' + o.cv_brier + ' (' + R((1 - o.cv_brier / o.cv_base_brier) * 100) + '% under base ' + o.cv_base_brier + '; logistic ' + o.logistic_cv_auc + '/' + o.logistic_cv_brier + '); cohort ' + o.cohort_cv_auc + '/' + o.cohort_cv_brier + '; no family/chain 0.749/0.2035, 0.736/0.2100. 24m lost (' + o.horizon_check.mse_24m + ' vs 12m ' + o.horizon_check.mse_12m + '); odds = (F(age+365)−F(age))/(1−F(age)). Placebo shuffled growth fails both (' + o.placebo.slug_brier + '·' + o.placebo.cohort_brier + ').')
 ]))
 )
 );

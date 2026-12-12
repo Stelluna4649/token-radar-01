@@ -260,7 +260,7 @@ export interface RadarData {
   /** The value model scored forward in time: fitted on the earlier half of listings, priced against the later half. */
   value_walkforward: { split_at: string; train: number; comps: number; wf_median_factor: number; wf_within_2x_pct: number; wf_within_3x_pct: number; wf_clean_factor: number; wf_clean_n: number; wf_derivative_factor: number; wf_derivative_n: number };
   /** The launch-odds model and its cross-validated scores, against the base rate's own Brier. */
-  odds: { n: number; base_rate: number; folds: number; cv_auc: number; cv_brier: number; cv_base_brier: number; kept_terms: string[]; ablation: { term: string; slug_brier: number; cohort_brier: number; kept: boolean }[]; blend_band_weight: number; logistic_cv_auc: number; logistic_cv_brier: number; km_cv_auc: number; km_cv_brier: number; cohort_cv_auc: number; cohort_cv_brier: number; horizon_check: { mse_12m: number; mse_24m: number }; calibration: { n: number; mean_pred: number; actual: number }[]; record_buckets: { label: string; n: number; share: number }[]; family_record: { n_with: number; share_with: number; share_without: number } };
+  odds: { n: number; base_rate: number; folds: number; cv_auc: number; cv_brier: number; cv_base_brier: number; kept_terms: string[]; ablation: { term: string; slug_brier: number; cohort_brier: number; kept: boolean }[]; placebo: { slug_brier: number; cohort_brier: number }; blend_band_weight: number; logistic_cv_auc: number; logistic_cv_brier: number; km_cv_auc: number; km_cv_brier: number; cohort_cv_auc: number; cohort_cv_brier: number; horizon_check: { mse_12m: number; mse_24m: number }; calibration: { n: number; mean_pred: number; actual: number }[]; record_buckets: { label: string; n: number; share: number }[]; family_record: { n_with: number; share_with: number; share_without: number } };
   /** The flat rival to the value model (one median multiple, TVL capped), scored on the same two tests. */
   value_flat: { cap_usd: number; cv_median_factor: number; wf_median_factor: number };
   /** Nested-measured coverage of the calibrated bands over the traded protocols. */
@@ -680,7 +680,7 @@ const ODDS_CAT_SHRINK = 8;
 const ODDS_RIDGE = 1;
 
 /** The odds model's terms: two are in from the start, the rest must pass both tests. */
-type OddsTerm = 'ln_age' | 'ln_age2' | 'cat' | 'ln_tvl' | 'chains' | 'chg' | 'sib_any' | 'sib_share' | 'fam_n' | 'chain_share' | 'chain_any_share' | 'versioned';
+type OddsTerm = 'ln_age' | 'ln_age2' | 'cat' | 'ln_tvl' | 'chains' | 'chg' | 'sib_any' | 'sib_share' | 'fam_n' | 'chain_share' | 'chain_any_share' | 'versioned' | 'placebo';
 const ODDS_BASE_TERMS: OddsTerm[] = ['ln_age', 'cat'];
 const ODDS_CANDIDATES: OddsTerm[] = ['sib_any', 'sib_share', 'fam_n', 'chain_share', 'chain_any_share', 'ln_age2', 'ln_tvl', 'chg', 'chains', 'versioned'];
 
@@ -764,6 +764,13 @@ function oddsFeatures(c: OddsCase, cases: OddsCase[], exclude?: OddsCase): Recor
   const chg = Math.min(50, Math.max(-30, finite(c.p.change_7d, 0)));
   const fam = familyStats(c, cases);
   const firstChain = c.p.chains[0];
+  // Placebo feature (validation only, never a candidate): another protocol's 7-day growth,
+  // assigned by a deterministic slug hash, so it carries no signal about this protocol.
+  let hash = 0;
+  for (const ch of c.p.slug) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  let donor = cases[hash % cases.length]!;
+  if (donor.p.slug === c.p.slug) donor = cases[(hash + 1) % cases.length]!;
+  const placebo = Math.min(50, Math.max(-30, finite(donor.p.change_7d, 0)));
   return {
     ln_age: la,
     ln_age2: la * la,
@@ -777,6 +784,7 @@ function oddsFeatures(c: OddsCase, cases: OddsCase[], exclude?: OddsCase): Recor
     chain_share: firstChain === undefined ? cases.reduce((s, o) => s + o.launched, 0) / cases.length : shrunkShare(cases, (o) => o.p.chains[0] === firstChain, exclude),
     chain_any_share: firstChain === undefined ? cases.reduce((s, o) => s + o.launched, 0) / cases.length : shrunkShare(cases, (o) => o.p.chains.includes(firstChain), exclude),
     versioned: VERSIONED.test(c.p.name) ? 1 : 0,
+    placebo,
   };
 }
 
@@ -1048,6 +1056,8 @@ export interface OddsModel {
   kept_terms: OddsTerm[];
   /** Every candidate's trial scores under both fold schemes, in the order they were tried. */
   ablation: { term: OddsTerm; slug_brier: number; cohort_brier: number; kept: boolean }[];
+  /** The placebo check: the kept set plus a shuffled-growth term, scored on both tests. It must not pass. */
+  placebo: { slug_brier: number; cohort_brier: number };
   /** The shipped blend's cross-validated scores under random folds and under age-cohort folds. */
   cv_auc: number;
   cv_brier: number;
@@ -1104,6 +1114,8 @@ export function fitOdds(snapshot: Snapshot): OddsModel {
       current = trial;
     }
   }
+  const placeboTrial = bothScores([...kept, 'placebo']);
+  const placebo = { slug_brier: Math.round(placeboTrial.slug.brier * 10000) / 10000, cohort_brier: Math.round(placeboTrial.cohort.brier * 10000) / 10000 };
   const fit = fitLogistic(
     cases.map((c) => {
       const f = oddsFeatures(c, cases, c);
@@ -1218,6 +1230,7 @@ export function fitOdds(snapshot: Snapshot): OddsModel {
     base_rate: Math.round(baseRate * 10000) / 10000,
     kept_terms: kept,
     ablation,
+    placebo,
     cv_auc: Math.round(blended.auc * 1000) / 1000,
     cv_brier: Math.round(blended.brier * 10000) / 10000,
     cohort_cv_auc: Math.round(current.cohort.auc * 1000) / 1000,
@@ -1730,7 +1743,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     fit: { slope: round4(fit.slope), intercept: round4(fit.intercept), comps: fit.comps, global_median_multiple: round4(fit.global_median_multiple), median_abs_factor: fit.median_abs_factor, within_2x_pct: fit.within_2x_pct, within_3x_pct: fit.within_3x_pct },
     value_validation: valueValidation,
     value_walkforward: valueWalkforward,
-    odds: { n: oddsModel.n, base_rate: oddsModel.base_rate, folds: CV_FOLDS, cv_auc: oddsModel.cv_auc, cv_brier: oddsModel.cv_brier, cv_base_brier: oddsModel.cv_base_brier, kept_terms: oddsModel.kept_terms, ablation: oddsModel.ablation, blend_band_weight: ODDS_BAND_WEIGHT, logistic_cv_auc: oddsModel.logistic_cv_auc, logistic_cv_brier: oddsModel.logistic_cv_brier, km_cv_auc: oddsModel.km_cv_auc, km_cv_brier: oddsModel.km_cv_brier, cohort_cv_auc: oddsModel.cohort_cv_auc, cohort_cv_brier: oddsModel.cohort_cv_brier, horizon_check: oddsModel.horizon_check, calibration: oddsModel.calibration, record_buckets: oddsModel.record_buckets, family_record: oddsModel.family_record },
+    odds: { n: oddsModel.n, base_rate: oddsModel.base_rate, folds: CV_FOLDS, cv_auc: oddsModel.cv_auc, cv_brier: oddsModel.cv_brier, cv_base_brier: oddsModel.cv_base_brier, kept_terms: oddsModel.kept_terms, ablation: oddsModel.ablation, placebo: oddsModel.placebo, blend_band_weight: ODDS_BAND_WEIGHT, logistic_cv_auc: oddsModel.logistic_cv_auc, logistic_cv_brier: oddsModel.logistic_cv_brier, km_cv_auc: oddsModel.km_cv_auc, km_cv_brier: oddsModel.km_cv_brier, cohort_cv_auc: oddsModel.cohort_cv_auc, cohort_cv_brier: oddsModel.cohort_cv_brier, horizon_check: oddsModel.horizon_check, calibration: oddsModel.calibration, record_buckets: oddsModel.record_buckets, family_record: oddsModel.family_record },
     value_flat: flatValidation(snapshot, model),
     bands_coverage: bandCoverage(snapshot, model),
     comps_pool: compsPool(snapshot, model),
