@@ -124,7 +124,7 @@ export interface FarmStep {
  * (gas, not the ticket, which stays in the position), and the one-line reason, which quotes
  * its own numbers. */
 export interface FarmVerdict {
-  verdict: 'FARM' | 'MARGINAL' | 'WAIT';
+  verdict: 'FARM' | 'MARGINAL' | 'WAIT' | 'SKIP';
   cash_cost_usd: number;
   minutes_per_week: number;
   reason: string;
@@ -1405,11 +1405,11 @@ export const PLAN_DEPOSIT_USD = 25_000;
 const PLAN_DEPOSIT_TEXT = '25,000';
 /** The T-bill carry charged on the ticket while it sits in the position, per year. */
 export const CARRY_RATE = 0.04;
-/** The standard set-aside the verdict is graded at: 5% of the launch's value. Past airdrops
- * have often allocated on the order of 5-15% of supply to users and community, so 5% is the
- * low, conservative end of that range as a standard case; the dashboard's 3% chip reruns the
- * stricter case and 1% the near-nothing one. */
-export const PLAN_SET_ASIDE = 0.05;
+/** The standard set-aside the verdict is graded at: 7% of the launch's value. Past airdrops
+ * have often allocated on the order of 5-15% of supply to users and community, so 7% sits at
+ * the low end of that range as a standard case; the dashboard's 5% and 3% chips rerun the
+ * stricter cases and 1% the near-nothing one. */
+export const PLAN_SET_ASIDE = 0.07;
 
 /** How long to hold, from the protocol's age: younger protocols get a longer qualifying window. */
 function holdDaysFor(age: number | null): number {
@@ -1570,12 +1570,13 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
 }
 
 /**
- * A row's farm verdict, priced on the standard ticket: the expected share of a 5% set-aside
+ * A row's farm verdict, priced on the standard ticket: the expected share of a 7% set-aside
  * of the launch's value, paid pro-rata to TVL supplied and weighted by the 12-month odds,
  * against the plan's gas (the wallet's first transaction, the position's gas, and the weekly
- * action's gas over the hold) and the T-bill carry on the ticket. FARM clears gas and carry,
- * MARGINAL clears the gas alone, WAIT clears neither — so a FARM row is black on the same
- * numbers the board and the detail print.
+ * action's gas over the hold) and the T-bill carry on the ticket. Four grades: FARM clears
+ * an $85/h wage for the hands-on time after gas and carry, MARGINAL is net-positive under
+ * that wage, WAIT clears the gas alone, SKIP clears neither — so a FARM row pays for its
+ * time on the same numbers the board and the detail print.
  */
 export function farmVerdict(p: SnapshotProtocol, age: number | null, odds: number, valueIfLaunches: number): FarmVerdict {
   const hold = holdDaysFor(age);
@@ -1584,29 +1585,38 @@ export function farmVerdict(p: SnapshotProtocol, age: number | null, odds: numbe
   const carry = (PLAN_DEPOSIT_USD * CARRY_RATE * hold) / 365;
   const drop = (odds * valueIfLaunches * PLAN_SET_ASIDE * PLAN_DEPOSIT_USD) / (p.tvl_usd + PLAN_DEPOSIT_USD);
   const net = drop - cash - carry;
+  const hourly = net / ((35 + weeks * 10) / 60);
   const pct = Math.round(odds * 100);
-  const head = `On the $${PLAN_DEPOSIT_TEXT} ticket held ${hold} days, the modelled drop at a 5% set-aside is $${Math.round(drop)} in expectation (${pct}% odds)`;
-  if (net > 0) {
+  const head = `On the $${PLAN_DEPOSIT_TEXT} ticket held ${hold} days, the modelled drop at a 7% set-aside is $${Math.round(drop)} in expectation (${pct}% odds)`;
+  if (hourly > 85) {
     return {
       verdict: 'FARM',
       cash_cost_usd: cash,
       minutes_per_week: 10,
-      reason: `${head}, clearing $${cash} of gas and $${Math.round(carry)} of T-bill carry with $${Math.round(net)} to spare: worth running the weekly actions.`,
+      reason: `${head}, clearing $${cash} of gas and $${Math.round(carry)} of T-bill carry with $${Math.round(net)} to spare — $${Math.round(hourly)}/h over the $85/h wage bar: worth running.`,
     };
   }
-  if (drop > cash) {
+  if (net > 0) {
     return {
       verdict: 'MARGINAL',
       cash_cost_usd: cash,
       minutes_per_week: 10,
-      reason: `${head}: it clears the $${cash} of gas but not the $${Math.round(carry)} of T-bill carry, so keep the position only if the capital has no better use.`,
+      reason: `${head}, clearing $${cash} of gas and $${Math.round(carry)} of T-bill carry with $${Math.round(net)} to spare, but $${Math.round(hourly)}/h is under the $85/h wage bar: run only if the time is spare.`,
+    };
+  }
+  if (drop > cash) {
+    return {
+      verdict: 'WAIT',
+      cash_cost_usd: cash,
+      minutes_per_week: 10,
+      reason: `${head}: it clears the $${cash} of gas but not the $${Math.round(carry)} of T-bill carry, so wait — keep the position only if the capital has no better use.`,
     };
   }
   return {
-    verdict: 'WAIT',
+    verdict: 'SKIP',
     cash_cost_usd: cash,
     minutes_per_week: 10,
-    reason: `${head}: it does not clear even the $${cash} of gas, so this ticket is not worth farming yet; re-check if the odds or the value move.`,
+    reason: `${head}: it does not clear even the $${cash} of gas, so skip this ticket for now; re-check if the odds or the value move.`,
   };
 }
 

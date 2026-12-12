@@ -1,5 +1,6 @@
 window.RADAR_MODEL = (function () {
 'use strict';
+var R = Math.round;
 var DAY_MS = 86400000;
 var BAND_WEIGHT = 0.15;
 var BAND_COUNT = 8;
@@ -8,7 +9,7 @@ var ODDS_RIDGE = 1;
 var PLAN_DEPOSIT = 25000;
 var CARRY_RATE = 0.04;
 function finite(value, fallback) { return typeof value === 'number' && Number.isFinite(value) ? value : fallback; }
-function round4(n) { return Math.round(n * 1e4) / 1e4; }
+function round4(n) { return R(n * 1e4) / 1e4; }
 function median(values) {
 var sorted = values.slice().sort(function (a, b) { return a - b; });
 var mid = Math.floor(sorted.length / 2);
@@ -45,16 +46,16 @@ var slope = cov / varx;
 var intercept = my - slope * mx;
 var residuals = new Map();
 traded.forEach(function (p, j) {
- if (p.category === null) return;
- var list = residuals.get(p.category);
- if (list === undefined) { list = []; residuals.set(p.category, list); }
- list.push(ys[j] - (intercept + slope * xs[j]));
+if (p.category === null) return;
+var list = residuals.get(p.category);
+if (list === undefined) { list = []; residuals.set(p.category, list); }
+list.push(ys[j] - (intercept + slope * xs[j]));
 });
 var category_offset = new Map();
 var category_comps = new Map();
 residuals.forEach(function (list, category) {
- category_comps.set(category, list.length);
- category_offset.set(category, median(list) * (list.length / (list.length + model.shrink_k)));
+category_comps.set(category, list.length);
+category_offset.set(category, median(list) * (list.length / (list.length + model.shrink_k)));
 });
 return { slope: slope, intercept: intercept, category_offset: category_offset, category_comps: category_comps };
 }
@@ -68,7 +69,7 @@ var growthPct = Math.min(model.growth_cap, Math.max(model.growth_floor, finite(p
 var growthMult = 1 + (growthPct / 100) * model.growth_weight;
 var ageForModel = age === null ? model.unknown_age_days : age;
 var maturityMult = model.maturity_floor + (Math.min(Math.max(ageForModel, 0), model.maturity_days) / model.maturity_days) * model.maturity_range;
-var implied = Math.max(1, Math.round(base * growthMult * maturityMult));
+var implied = Math.max(1, R(base * growthMult * maturityMult));
 return { implied: implied, base: base, offset: offset, comps: comps, growthPct: growthPct, growthMult: growthMult, maturityMult: maturityMult, age: age };
 }
 function brandKey(p) {
@@ -84,10 +85,10 @@ return k;
 function categoryPropensity(cases, category, exclude) {
 var total = 0, totalLaunched = 0, n = 0, launched = 0;
 for (var i = 0; i < cases.length; i++) {
- var c = cases[i];
- total += 1; totalLaunched += c.launched;
- if (c === exclude) continue;
- if (c.p.category === category) { n += 1; launched += c.launched; }
+var c = cases[i];
+total += 1; totalLaunched += c.launched;
+if (c === exclude) continue;
+if (c.p.category === category) { n += 1; launched += c.launched; }
 }
 var base = totalLaunched / total;
 if (n === 0) return base;
@@ -97,19 +98,19 @@ function familyStats(c, pool) {
 var key = brandOf(c.p);
 var others = 0, launched = 0;
 for (var i = 0; i < pool.length; i++) {
- var o = pool[i];
- if (o === c || o.p.slug === c.p.slug) continue;
- if (brandOf(o.p) === key) { others += 1; launched += o.launched; }
+var o = pool[i];
+if (o === c || o.p.slug === c.p.slug) continue;
+if (brandOf(o.p) === key) { others += 1; launched += o.launched; }
 }
 return { any: others > 0 && launched > 0 ? 1 : 0, share: others > 0 ? launched / others : 0, n: Math.min(others, 8) };
 }
 function shrunkShare(pool, member, exclude) {
 var total = 0, totalLaunched = 0, n = 0, launched = 0;
 for (var i = 0; i < pool.length; i++) {
- var o = pool[i];
- total += 1; totalLaunched += o.launched;
- if (o === exclude) continue;
- if (member(o)) { n += 1; launched += o.launched; }
+var o = pool[i];
+total += 1; totalLaunched += o.launched;
+if (o === exclude) continue;
+if (member(o)) { n += 1; launched += o.launched; }
 }
 var base = totalLaunched / total;
 if (n === 0) return base;
@@ -121,31 +122,31 @@ var la = Math.log(c.age + 1);
 var fam = familyStats(c, cases);
 var firstChain = c.p.chains[0];
 return {
- ln_age: la,
- ln_age2: la * la,
- cat: categoryPropensity(cases, c.p.category, exclude),
- chains: Math.min(c.p.chains.length, 12),
- chg: Math.min(50, Math.max(-30, finite(c.p.change_7d, 0))),
- sib_any: fam.any,
- sib_share: fam.share,
- fam_n: fam.n,
- chain_share: firstChain === undefined ? baseRateOf(cases) : shrunkShare(cases, function (o) { return o.p.chains[0] === firstChain; }, exclude)
+ln_age: la,
+ln_age2: la * la,
+cat: categoryPropensity(cases, c.p.category, exclude),
+chains: Math.min(c.p.chains.length, 12),
+chg: Math.min(50, Math.max(-30, finite(c.p.change_7d, 0))),
+sib_any: fam.any,
+sib_share: fam.share,
+fam_n: fam.n,
+chain_share: firstChain === undefined ? baseRateOf(cases) : shrunkShare(cases, function (o) { return o.p.chains[0] === firstChain; }, exclude)
 };
 }
 function solveLinear(a, b) {
 var n = b.length;
 var m = a.map(function (row, i) { return row.concat([b[i]]); });
 for (var col = 0; col < n; col++) {
- var piv = col;
- for (var r = col + 1; r < n; r++) if (Math.abs(m[r][col]) > Math.abs(m[piv][col])) piv = r;
- var tmp = m[col]; m[col] = m[piv]; m[piv] = tmp;
- var d = m[col][col];
- for (var r2 = 0; r2 < n; r2++) {
-  if (r2 === col) continue;
-  var f = m[r2][col] / d;
-  if (f === 0) continue;
-  for (var k = col; k <= n; k++) m[r2][k] -= f * m[col][k];
- }
+var piv = col;
+for (var r = col + 1; r < n; r++) if (Math.abs(m[r][col]) > Math.abs(m[piv][col])) piv = r;
+var tmp = m[col]; m[col] = m[piv]; m[piv] = tmp;
+var d = m[col][col];
+for (var r2 = 0; r2 < n; r2++) {
+if (r2 === col) continue;
+var f = m[r2][col] / d;
+if (f === 0) continue;
+for (var k = col; k <= n; k++) m[r2][k] -= f * m[col][k];
+}
 }
 return m.map(function (row, i) { return row[n] / row[i]; });
 }
@@ -154,32 +155,32 @@ function fitLogistic(rows, terms) {
 var d = terms.length;
 var mean = [], sd = [];
 for (var j = 0; j < d; j++) {
- var mu = rows.reduce(function (s, r) { return s + r.x[j]; }, 0) / rows.length;
- var varr = rows.reduce(function (s, r) { return s + (r.x[j] - mu) * (r.x[j] - mu); }, 0) / rows.length;
- mean.push(mu);
- sd.push(Math.sqrt(varr) || 1);
+var mu = rows.reduce(function (s, r) { return s + r.x[j]; }, 0) / rows.length;
+var varr = rows.reduce(function (s, r) { return s + (r.x[j] - mu) * (r.x[j] - mu); }, 0) / rows.length;
+mean.push(mu);
+sd.push(Math.sqrt(varr) || 1);
 }
 var z = rows.map(function (r) { return r.x.map(function (v, j) { return (v - mean[j]) / sd[j]; }); });
 var beta = new Array(d + 1).fill(0);
 for (var iter = 0; iter < 60; iter++) {
- var h = [], g = new Array(d + 1).fill(0);
- for (var a = 0; a <= d; a++) h.push(new Array(d + 1).fill(0));
- for (var i = 0; i < rows.length; i++) {
-  var v = [1].concat(z[i]);
-  var s = 0;
-  for (var jj = 0; jj <= d; jj++) s += beta[jj] * v[jj];
-  var p = sigmoid(s);
-  var wgt = p * (1 - p) + 1e-9;
-  var e = p - rows[i].y;
-  for (var a2 = 0; a2 <= d; a2++) {
-   g[a2] += v[a2] * e;
-   for (var b2 = 0; b2 <= d; b2++) h[a2][b2] += v[a2] * v[b2] * wgt;
-  }
- }
- for (var j2 = 1; j2 <= d; j2++) { h[j2][j2] += ODDS_RIDGE; g[j2] += ODDS_RIDGE * beta[j2]; }
- var step = solveLinear(h, g);
- beta = beta.map(function (val, j3) { return val - step[j3]; });
- if (Math.max.apply(null, step.map(function (val) { return Math.abs(val); })) < 1e-10) break;
+var h = [], g = new Array(d + 1).fill(0);
+for (var a = 0; a <= d; a++) h.push(new Array(d + 1).fill(0));
+for (var i = 0; i < rows.length; i++) {
+var v = [1].concat(z[i]);
+var s = 0;
+for (var jj = 0; jj <= d; jj++) s += beta[jj] * v[jj];
+var p = sigmoid(s);
+var wgt = p * (1 - p) + 1e-9;
+var e = p - rows[i].y;
+for (var a2 = 0; a2 <= d; a2++) {
+g[a2] += v[a2] * e;
+for (var b2 = 0; b2 <= d; b2++) h[a2][b2] += v[a2] * v[b2] * wgt;
+}
+}
+for (var j2 = 1; j2 <= d; j2++) { h[j2][j2] += ODDS_RIDGE; g[j2] += ODDS_RIDGE * beta[j2]; }
+var step = solveLinear(h, g);
+beta = beta.map(function (val, j3) { return val - step[j3]; });
+if (Math.max.apply(null, step.map(function (val) { return Math.abs(val); })) < 1e-10) break;
 }
 return { terms: terms, weights: beta.slice(1), intercept: beta[0], mean: mean, sd: sd };
 }
@@ -197,68 +198,68 @@ var sums = new Array(BAND_COUNT).fill(0), ns = new Array(BAND_COUNT).fill(0), ce
 train.forEach(function (c) { var b = bandOf(c.age); sums[b] += c.launched; ns[b] += 1; centreSum[b] += c.age; });
 var stack = [];
 sums.forEach(function (sum, idx) {
- var cur = { v: sum / Math.max(1, ns[idx]), w: Math.max(1, ns[idx]), to: idx };
- while (stack.length > 0 && stack[stack.length - 1].v > cur.v) {
-  var prev = stack.pop();
-  cur = { v: (prev.v * prev.w + cur.v * cur.w) / (prev.w + cur.w), w: prev.w + cur.w, to: cur.to };
- }
- stack.push(cur);
+var cur = { v: sum / Math.max(1, ns[idx]), w: Math.max(1, ns[idx]), to: idx };
+while (stack.length > 0 && stack[stack.length - 1].v > cur.v) {
+var prev = stack.pop();
+cur = { v: (prev.v * prev.w + cur.v * cur.w) / (prev.w + cur.w), w: prev.w + cur.w, to: cur.to };
+}
+stack.push(cur);
 });
 var mono = new Array(BAND_COUNT).fill(0), from = 0;
 stack.forEach(function (block) { for (var k = from; k <= block.to; k++) mono[k] = block.v; from = block.to + 1; });
 var centres = centreSum.map(function (s, idx) { return s / Math.max(1, ns[idx]); });
 return function (age) {
- if (age <= centres[0]) return mono[0];
- for (var i2 = 1; i2 < BAND_COUNT; i2++) {
-  if (age <= centres[i2]) {
-   var t = (age - centres[i2 - 1]) / Math.max(1, centres[i2] - centres[i2 - 1]);
-   return mono[i2 - 1] + t * (mono[i2] - mono[i2 - 1]);
-  }
- }
- return mono[BAND_COUNT - 1];
+if (age <= centres[0]) return mono[0];
+for (var i2 = 1; i2 < BAND_COUNT; i2++) {
+if (age <= centres[i2]) {
+var t = (age - centres[i2 - 1]) / Math.max(1, centres[i2] - centres[i2 - 1]);
+return mono[i2 - 1] + t * (mono[i2] - mono[i2 - 1]);
+}
+}
+return mono[BAND_COUNT - 1];
 };
 }
 function fitOdds(protocols, asOf, keptTerms) {
 var cases = [];
 protocols.forEach(function (p) {
- var a = ageDays(asOf, p.listed_at);
- if (a === null) return;
- cases.push({ p: p, age: a, launched: isPreToken(p) ? 0 : 1 });
+var a = ageDays(asOf, p.listed_at);
+if (a === null) return;
+cases.push({ p: p, age: a, launched: isPreToken(p) ? 0 : 1 });
 });
 var bySlug = new Map();
 cases.forEach(function (c) { bySlug.set(c.p.slug, c); });
 var fit = fitLogistic(cases.map(function (c) {
- var f = oddsFeatures(c, cases, c);
- return { x: keptTerms.map(function (t) { return f[t]; }), y: c.launched };
+var f = oddsFeatures(c, cases, c);
+return { x: keptTerms.map(function (t) { return f[t]; }), y: c.launched };
 }), keptTerms);
 var bandAll = bandLaunchedBy(cases);
 function launchedBy(p, age) {
- var self = bySlug.get(p.slug);
- var pseudo = { p: p, age: age, launched: self ? self.launched : 0 };
- var f = oddsFeatures(pseudo, cases, self);
- var logi = logisticPredict(fit, keptTerms.map(function (t) { return f[t]; }));
- return (1 - BAND_WEIGHT) * logi + BAND_WEIGHT * bandAll(age);
+var self = bySlug.get(p.slug);
+var pseudo = { p: p, age: age, launched: self ? self.launched : 0 };
+var f = oddsFeatures(pseudo, cases, self);
+var logi = logisticPredict(fit, keptTerms.map(function (t) { return f[t]; }));
+return (1 - BAND_WEIGHT) * logi + BAND_WEIGHT * bandAll(age);
 }
 function odds12(p, age) {
- var f1 = launchedBy(p, age);
- var f2 = launchedBy(p, age + 365);
- var cond = (Math.max(f2, f1) - f1) / Math.max(1e-9, 1 - f1);
- return Math.round(Math.max(0.001, Math.min(0.97, cond)) * 1000) / 1000;
+var f1 = launchedBy(p, age);
+var f2 = launchedBy(p, age + 365);
+var cond = (Math.max(f2, f1) - f1) / Math.max(1e-9, 1 - f1);
+return R(Math.max(0.001, Math.min(0.97, cond)) * 1000) / 1000;
 }
 function explain(p, age) {
- var self = bySlug.get(p.slug);
- var pseudo = { p: p, age: age, launched: self ? self.launched : 0 };
- var f = oddsFeatures(pseudo, cases, self);
- var constant = fit.intercept;
- var parts = fit.terms.map(function (t, j) {
-  var coef = fit.weights[j] / fit.sd[j];
-  constant -= coef * fit.mean[j];
-  return { term: t, value: f[t], coef: coef, part: coef * f[t] };
- });
- var logit = constant + parts.reduce(function (s, x) { return s + x.part; }, 0);
- var curve = [];
- for (var a = 0; a <= 3650; a += 365) curve.push([a, Math.round(launchedBy(p, a) * 1000) / 1000]);
- return { constant: constant, parts: parts, logistic: sigmoid(logit), band: bandAll(age), blended: launchedBy(p, age), blendedNext: launchedBy(p, age + 365), curve: curve };
+var self = bySlug.get(p.slug);
+var pseudo = { p: p, age: age, launched: self ? self.launched : 0 };
+var f = oddsFeatures(pseudo, cases, self);
+var constant = fit.intercept;
+var parts = fit.terms.map(function (t, j) {
+var coef = fit.weights[j] / fit.sd[j];
+constant -= coef * fit.mean[j];
+return { term: t, value: f[t], coef: coef, part: coef * f[t] };
+});
+var logit = constant + parts.reduce(function (s, x) { return s + x.part; }, 0);
+var curve = [];
+for (var a = 0; a <= 3650; a += 365) curve.push([a, R(launchedBy(p, a) * 1000) / 1000]);
+return { constant: constant, parts: parts, logistic: sigmoid(logit), band: bandAll(age), blended: launchedBy(p, age), blendedNext: launchedBy(p, age + 365), curve: curve };
 }
 return { n: cases.length, launchedBy: launchedBy, odds12: odds12, explain: explain };
 }
@@ -273,13 +274,15 @@ var hold = holdDaysFor(age);
 var weeks = Math.ceil(hold / 7);
 var cash = 3 + 8 + 2 * weeks;
 var carry = PLAN_DEPOSIT * CARRY_RATE * hold / 365;
-var drop = odds * valueIfLaunches * 0.05 * PLAN_DEPOSIT / (p.tvl_usd + PLAN_DEPOSIT);
+var drop = odds * valueIfLaunches * 0.07 * PLAN_DEPOSIT / (p.tvl_usd + PLAN_DEPOSIT);
 var net = drop - cash - carry;
-var pct = Math.round(odds * 100);
-var head = 'On the $25,000 ticket held ' + hold + ' days, the modelled drop at a 5% set-aside is $' + Math.round(drop) + ' in expectation (' + pct + '% odds)';
-if (net > 0) return { verdict: 'FARM', cash_cost_usd: cash, minutes_per_week: 10, reason: head + ', clearing $' + cash + ' of gas and $' + Math.round(carry) + ' of T-bill carry with $' + Math.round(net) + ' to spare: worth running the weekly actions.' };
-if (drop > cash) return { verdict: 'MARGINAL', cash_cost_usd: cash, minutes_per_week: 10, reason: head + ': it clears the $' + cash + ' of gas but not the $' + Math.round(carry) + ' of T-bill carry, so keep the position only if the capital has no better use.' };
-return { verdict: 'WAIT', cash_cost_usd: cash, minutes_per_week: 10, reason: head + ': it does not clear even the $' + cash + ' of gas, so this ticket is not worth farming yet; re-check if the odds or the value move.' };
+var hourly = net / ((35 + weeks * 10) / 60);
+var pct = R(odds * 100);
+var head = 'On the $25,000 ticket held ' + hold + ' days, the modelled drop at a 7% set-aside is $' + R(drop) + ' in expectation (' + pct + '% odds)';
+if (hourly > 85) return { verdict: 'FARM', cash_cost_usd: cash, minutes_per_week: 10, reason: head + ', clearing $' + cash + ' of gas and $' + R(carry) + ' of T-bill carry with $' + R(net) + ' to spare — $' + R(hourly) + '/h over the $85/h wage bar: worth running.' };
+if (net > 0) return { verdict: 'MARGINAL', cash_cost_usd: cash, minutes_per_week: 10, reason: head + ', clearing $' + cash + ' of gas and $' + R(carry) + ' of T-bill carry with $' + R(net) + ' to spare, but $' + R(hourly) + '/h is under the $85/h wage bar: run only if the time is spare.' };
+if (drop > cash) return { verdict: 'WAIT', cash_cost_usd: cash, minutes_per_week: 10, reason: head + ': it clears the $' + cash + ' of gas but not the $' + R(carry) + ' of T-bill carry, so wait — keep the position only if the capital has no better use.' };
+return { verdict: 'SKIP', cash_cost_usd: cash, minutes_per_week: 10, reason: head + ': it does not clear even the $' + cash + ' of gas, so skip this ticket for now; re-check if the odds or the value move.' };
 }
 var lastOdds = null;
 function buildBoard(protocols, watchlist, asOf, model, keptTerms) {
@@ -293,27 +296,27 @@ protocols.forEach(function (p) { index.set(p.slug, p); });
 watchlist.forEach(function (slug) { var p = index.get(slug); if (p !== undefined) chosen.set(slug, p); });
 var scored = [];
 chosen.forEach(function (p) {
- var v = impliedValue(p, asOf, fit, model);
- var ageForOdds = v.age === null ? model.unknown_age_days : v.age;
- var launchOdds = odds.odds12(p, ageForOdds);
- var expected = Math.max(1, Math.round(v.implied * launchOdds));
- scored.push({ p: p, v: v, launchOdds: launchOdds, expected: expected });
+var v = impliedValue(p, asOf, fit, model);
+var ageForOdds = v.age === null ? model.unknown_age_days : v.age;
+var launchOdds = odds.odds12(p, ageForOdds);
+var expected = Math.max(1, R(v.implied * launchOdds));
+scored.push({ p: p, v: v, launchOdds: launchOdds, expected: expected });
 });
 scored.sort(function (a, b) { return b.expected - a.expected || b.v.implied - a.v.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0); });
 return scored.map(function (s, i) {
- var ageForOdds = s.v.age === null ? model.unknown_age_days : s.v.age;
- var fv = farmVerdict(s.p, s.v.age, s.launchOdds, s.v.implied);
- return {
-  rank: i + 1, slug: s.p.slug, name: s.p.name, category: s.p.category, chains: s.p.chains,
-  tvl_usd: s.p.tvl_usd, change_7d: s.p.change_7d, listed_at: s.p.listed_at, age_days: s.v.age,
-  implied_value_usd: s.expected, value_if_launches_usd: s.v.implied, expected_value_usd: s.expected,
-  comps_base_usd: Math.round(s.v.base), category_offset: round4(s.v.offset), category_comps: s.v.comps,
-  effective_multiple: round4(s.v.implied / Math.max(1, s.p.tvl_usd)),
-  growth_multiplier: round4(s.v.growthMult), maturity_multiplier: round4(s.v.maturityMult),
-  launch_odds_12m: s.launchOdds, launched_by_prob: Math.round(odds.launchedBy(s.p, ageForOdds) * 1000) / 1000,
-  verdict: fv.verdict, verdict_reason: fv.reason, farm_cash_cost_usd: fv.cash_cost_usd, farm_minutes_per_week: fv.minutes_per_week,
-  chain_native: s.p.chains.length === 1 && brandKey(s.p) === s.p.chains[0].toLowerCase()
- };
+var ageForOdds = s.v.age === null ? model.unknown_age_days : s.v.age;
+var fv = farmVerdict(s.p, s.v.age, s.launchOdds, s.v.implied);
+return {
+rank: i + 1, slug: s.p.slug, name: s.p.name, category: s.p.category, chains: s.p.chains,
+tvl_usd: s.p.tvl_usd, change_7d: s.p.change_7d, listed_at: s.p.listed_at, age_days: s.v.age,
+implied_value_usd: s.expected, value_if_launches_usd: s.v.implied, expected_value_usd: s.expected,
+comps_base_usd: R(s.v.base), category_offset: round4(s.v.offset), category_comps: s.v.comps,
+effective_multiple: round4(s.v.implied / Math.max(1, s.p.tvl_usd)),
+growth_multiplier: round4(s.v.growthMult), maturity_multiplier: round4(s.v.maturityMult),
+launch_odds_12m: s.launchOdds, launched_by_prob: R(odds.launchedBy(s.p, ageForOdds) * 1000) / 1000,
+verdict: fv.verdict, verdict_reason: fv.reason, farm_cash_cost_usd: fv.cash_cost_usd, farm_minutes_per_week: fv.minutes_per_week,
+chain_native: s.p.chains.length === 1 && brandKey(s.p) === s.p.chains[0].toLowerCase()
+};
 });
 }
 return { buildBoard: buildBoard, planDeposit: PLAN_DEPOSIT, carryRate: CARRY_RATE, holdDaysFor: holdDaysFor, oddsExplain: function (p, age) { return lastOdds ? lastOdds.explain(p, age) : null; } };
