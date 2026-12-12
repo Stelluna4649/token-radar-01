@@ -1376,32 +1376,32 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
 }
 
 /** The one weekly qualifying action, named for what the protocol's own category actually does. */
-function weeklyActionFor(p: SnapshotProtocol, chain: string): string {
+function weeklyActionFor(p: SnapshotProtocol, chain: string, capital: number): string {
   const c = (p.category ?? '').toLowerCase();
   const name = p.name;
   const stem = 'Make one qualifying action each week: ';
-  if (c.includes('basis')) return `${stem}top up the margin on ${name} and check the basis trade's two legs, long spot and short perpetual, still offset.`;
-  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `${stem}supply a small top-up of USDC to your lending position on ${name}.`;
-  if (c.includes('index')) return `${stem}deposit a small top-up into the ${name} index.`;
+  if (c.includes('basis')) return `${stem}top up the margin from within the $${capital} plan capital on ${name} and check the basis trade's two legs, long spot and short perpetual, still offset.`;
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `${stem}supply a small top-up of USDC from within the $${capital} plan capital to your lending position on ${name}.`;
+  if (c.includes('index')) return `${stem}deposit a small top-up from within the $${capital} plan capital into the ${name} index.`;
   if (c.includes('dex')) return `${stem}make one swap through ${name}'s main pool on ${chain}.`;
-  if (c.includes('yield aggregator')) return `${stem}deposit a small top-up into your ${name} vault.`;
-  if (c.includes('yield')) return `${stem}deposit a small top-up into your ${name} position.`;
-  if (c.includes('leveraged farm')) return `${stem}add a small amount of margin to the leveraged position on ${name}.`;
+  if (c.includes('yield aggregator')) return `${stem}deposit a small top-up from within the $${capital} plan capital into your ${name} vault.`;
+  if (c.includes('yield')) return `${stem}deposit a small top-up from within the $${capital} plan capital into your ${name} position.`;
+  if (c.includes('leveraged farm')) return `${stem}add a small amount of margin from within the $${capital} plan capital to the leveraged position on ${name}.`;
   if (c.includes('bridge')) return `${stem}bridge a small amount through ${name}, in either direction.`;
-  if (c.includes('staking') || c.includes('restak')) return `${stem}stake a small top-up through ${name}.`;
+  if (c.includes('staking') || c.includes('restak')) return `${stem}stake a small top-up from within the $${capital} plan capital through ${name}.`;
   if (c.includes('perpetual') || c.includes('derivative')) return `${stem}open or adjust one small hedge on ${name}.`;
   if (c.includes('prediction')) return `${stem}place one small market position on ${name}.`;
-  if (c.includes('curator') || c.includes('allocator') || c.includes('liquidity')) return `${stem}deposit a small top-up into a ${name} vault.`;
+  if (c.includes('curator') || c.includes('allocator') || c.includes('liquidity')) return `${stem}deposit a small top-up from within the $${capital} plan capital into a ${name} vault.`;
   if (c.includes('stable')) return `${stem}mint or deposit a small amount of the stable asset through ${name}.`;
-  if (c.includes('rwa')) return `${stem}mint a small top-up of ${name}'s yield asset on ${chain}.`;
+  if (c.includes('rwa')) return `${stem}mint a small top-up from within the $${capital} plan capital of ${name}'s yield asset on ${chain}.`;
   if (c.includes('insurance')) return `${stem}check the cover from ${name} is still in force, and extend it if it has lapsed.`;
   if (c.includes('governance')) return `${stem}cast one vote on an open ${name} proposal.`;
   if (c.includes('payment')) return `${stem}make one small payment through ${name}.`;
   if (c.includes('card')) return `${stem}make one purchase on the ${name} card.`;
   if (c.includes('otc')) return `${stem}place one small trade on ${name}.`;
-  if (c.includes('farm')) return `${stem}deposit a small top-up into your ${name} farm.`;
+  if (c.includes('farm')) return `${stem}deposit a small top-up from within the $${capital} plan capital into your ${name} farm.`;
   if (c === 'chain') return `${stem}make one transaction of your own on ${name}, a transfer or a swap in its own app.`;
-  return `${stem}add a small top-up to your position on ${name}.`;
+  return `${stem}add a small top-up from within the $${capital} plan capital to your position on ${name}.`;
 }
 
 /**
@@ -1425,7 +1425,7 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
       time: '15 minutes to set up',
     },
     {
-      text: weeklyActionFor(p, chain),
+      text: weeklyActionFor(p, chain, capital),
       cost: 'about $2 of gas a week',
       time: '10 minutes a week',
     },
