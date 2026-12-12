@@ -89,7 +89,7 @@ function rows() {
  if (state.chain !== 'all' && (r.chains || []).indexOf(state.chain) < 0) return false;
  if (state.verdict !== 'all' && r.verdict !== state.verdict) return false;
  if (!q) return true;
- return [r.name, r.slug, r.category, (r.chains || []).join(' ')].join(' ').toLowerCase().indexOf(q) >= 0;
+ return [r.name, r.slug, r.category, (r.chains || []).map(chainName).join(' ')].join(' ').toLowerCase().indexOf(q) >= 0;
  });
 }
 function sortedRows(list) {
@@ -173,7 +173,7 @@ function integrityStrip(u) {
 function controls() {
  var categories = Array.from(new Set(DATA.rows.map(function (r) { return r.category || 'Other'; }))).sort();
  var chains = Array.from(new Set(DATA.rows.flatMap(function (r) { return r.chains || []; }))).sort();
- var search = el('input', { type: 'search', id: 'q', placeholder: 'Search name, category or chain', value: state.q, 'aria-label': 'Search the board' });
+ var search = el('input', { type: 'search', id: 'q', placeholder: 'Search name or category', value: state.q, 'aria-label': 'Search the board' });
  search.addEventListener('input', function () { state.q = search.value; writeHash(); render(); });
  function makeSelect(id, label, options, current, apply) {
  var s = el('select', { id: id, 'aria-label': label }, options.map(function (o) { return el('option', { value: o[0], text: o[1], selected: current === o[0] ? 'selected' : null }); }));
@@ -183,7 +183,7 @@ function controls() {
  return el('div', { class: 'controls' },
  el('div', { class: 'field' }, el('label', { for: 'q', text: 'Search' }), search),
  makeSelect('category', 'Category', [['all', 'All categories']].concat(categories.map(function (c) { return [c, c]; })), state.category, function (v) { state.category = v; }),
- makeSelect('chain', 'Chain', [['all', 'All chains']].concat(chains.map(function (c) { return [c, c]; })), state.chain, function (v) { state.chain = v; }),
+ makeSelect('chain', 'Chain', [['all', 'All chains']].concat(chains.map(function (c) { return [c, chainName(c)]; })), state.chain, function (v) { state.chain = v; }),
  makeSelect('verdict', 'Verdict', [['all', 'All verdicts'], ['FARM', 'FARM'], ['MARGINAL', 'MARGINAL'], ['WAIT', 'WAIT']], state.verdict, function (v) { state.verdict = v; }),
  el('span', { class: 'count', text: rows().length + ' rows shown' })
  );
@@ -192,9 +192,11 @@ function sortHeader(key, label) {
  return el('th', { scope: 'col' }, el('button', { type: 'button', onclick: function () { if (state.sort === key) state.dir = -state.dir; else { state.sort = key; state.dir = -1; } render(); } },
  label, state.sort === key ? el('span', { 'aria-hidden': 'true', text: state.dir < 0 ? ' v' : ' ^' }) : null));
 }
+function planHours(r) { return (35 + Math.ceil(M.holdDaysFor(r.age_days) / 7) * r.farm_minutes_per_week) / 60; }
+function chainName(c) { return c === 'Binance' ? 'BNB Chain' : c; }
 function netPerHour(r) {
  if (!M || !(r.tvl_usd > 0)) return null;
- var hours = (M.holdDaysFor(r.age_days) / 7) * (r.farm_minutes_per_week / 60);
+ var hours = planHours(r);
  if (!(hours > 0)) return null;
  return (r.launch_odds_12m * r.value_if_launches_usd * 0.03 * (M.capitalFor(r) / r.tvl_usd) - r.farm_cash_cost_usd) / hours;
 }
@@ -262,7 +264,7 @@ function boardTable() {
   onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(r.slug); } }
  },
   el('td', { class: 'num', text: String(r.rank) }),
-  el('td', null, el('div', { class: 'name' }, el('b', { text: r.name }), el('span', { class: 'sub', text: (r.category || 'Other') + ' on ' + (r.chains[0] ? r.chains.slice(0, 2).join(', ') : 'an unnamed chain') }))),
+  el('td', null, el('div', { class: 'name' }, el('b', { text: r.name }), el('span', { class: 'sub', text: (r.category || 'Other') + ' on ' + (r.chains[0] ? r.chains.slice(0, 2).map(chainName).join(', ') : 'an unnamed chain') }))),
   el('td', { class: 'num', text: fmtUsd(r.tvl_usd) }),
   el('td', { class: 'num ' + (r.change_7d === null ? '' : r.change_7d >= 0 ? 'pos' : 'neg'), text: r.change_7d === null ? 'n/a' : fmtPct(r.change_7d) }),
   el('td', { class: 'num', text: fmtAge(r.age_days) }),
@@ -312,14 +314,14 @@ function modelPanel() {
   ]),
   el('div', { class: 'stack' },
   panel('Range honesty \u2014 the bands, measured', [
-   sub('Each row\u2019s bands are the 5th to 95th percentile of ' + DATA.bootstrap.iterations + ' bootstrap replays of the fit\u2019s residuals (spread ' + DATA.bootstrap.residual_sd + ' in log space), run in Node; the fit they replay is the one this page refits at load.'),
-   sub('Measured out of fold, the bands held ' + DATA.bands_coverage.p25_75_pct + '% of the ' + DATA.bands_coverage.n + ' traded protocols\u2019 real caps inside P25\u2013P75 (exact calibration: 50%) and ' + DATA.bands_coverage.p10_90_pct + '% inside P10\u2013P90 (exact: 80%): a little narrow, printed rather than widened after the fact.')
+   sub('Each row\u2019s bands are the 5th to 95th percentile of ' + DATA.bootstrap.iterations + ' bootstrap replays of the fit\u2019s residuals (spread ' + DATA.bootstrap.residual_sd + ' in log space), run in Node against the fit this page refits at load.'),
+   sub('Out of fold, the bands held ' + DATA.bands_coverage.p25_75_pct + '% of the ' + DATA.bands_coverage.n + ' traded protocols\u2019 real caps inside P25\u2013P75 (exact calibration: 50%) and ' + DATA.bands_coverage.p10_90_pct + '% inside P10\u2013P90 (exact: 80%): a little narrow, printed rather than widened after the fact.')
   ]),
   panel('Token odds \u2014 checked against the record', [
    el('p', { class: 'mini-h', text: 'The record behind the odds' }),
-   sub('No model in this line: of known-age protocols, the share recording a token, by years run \u2014 ' + o.record_buckets.map(function (b) { return b.label + ': ' + Math.round(b.share * 100) + '% of ' + b.n; }).join(' \u00b7 ') + '. The family split is sharper \u2014 of the ' + o.family_record.n_with + ' protocols whose brand already records a token, ' + Math.round(o.family_record.share_with * 100) + '% record one themselves, against ' + Math.round(o.family_record.share_without * 100) + '% of the rest: the strongest single fact in the snapshot about who launches.'),
+   sub('Of known-age protocols, the share recording a token, by years run \u2014 ' + o.record_buckets.map(function (b) { return b.label + ': ' + Math.round(b.share * 100) + '% of ' + b.n; }).join(' \u00b7 ') + '. The family split is sharper \u2014 of the ' + o.family_record.n_with + ' protocols whose brand already records a token, ' + Math.round(o.family_record.share_with * 100) + '% record one themselves, against ' + Math.round(o.family_record.share_without * 100) + '% of the rest: the strongest single fact about who launches.'),
    el('p', { class: 'mini-h', text: 'Calibration, out of fold' }),
-   sub('Buckets of the ' + o.n + ' known-age protocols, each scored by a fold model that never saw them \u2014 predicted \u2192 actually launched: ' + o.calibration.map(function (c) { return Math.round(c.mean_pred * 100) + '% \u2192 ' + Math.round(c.actual * 100) + '%'; }).join(' \u00b7 ') + '. Most bands sit near the diagonal; the widest misses overpredict \u2014 53% \u2192 42%, and 30% \u2192 19% where the FARM line (30%) is drawn, so FARM odds near it read as optimistic.'),
+   sub('Buckets of the ' + o.n + ' known-age protocols, each scored out of fold \u2014 predicted \u2192 actually launched: ' + o.calibration.map(function (c) { return Math.round(c.mean_pred * 100) + '% \u2192 ' + Math.round(c.actual * 100) + '%'; }).join(' \u00b7 ') + '. Most bands sit near the diagonal; the widest misses overpredict \u2014 53% \u2192 42%, and 30% \u2192 19% where the FARM line (30%) is drawn, so FARM odds near it read as optimistic.'),
    sub('The blend\u2019s scores: AUC ' + o.cv_auc + ', Brier ' + o.cv_brier + ' against ' + o.cv_base_brier + ' for the base rate (logistic alone ' + o.logistic_cv_auc + ' / ' + o.logistic_cv_brier + '); with whole age cohorts held out, AUC ' + o.cohort_cv_auc + ', Brier ' + o.cohort_cv_brier + '. Without the family and chain terms: 0.749 / 0.2035 and 0.736 / 0.2100. A 24-month horizon lost its cross-check (error ' + o.horizon_check.mse_24m + ' against ' + o.horizon_check.mse_12m + ' at 12 months), so the odds are the conditional (F(age + 365) \u2212 F(age)) / (1 \u2212 F(age)), under the steady-state assumption that today\u2019s cross-section reads like one cohort\u2019s life.')
   ]))
  ),
@@ -337,7 +339,7 @@ function contribBlock(row) {
  var labels = { ln_age: 'ln(age since listing)', ln_age2: 'ln(age) squared', cat: 'category launch propensity', chg: '7-day TVL change', chains: 'chain count', sib_any: 'a sibling records a token', sib_share: 'family token share', fam_n: 'products under the brand', chain_share: 'first-chain token share' };
  function s2(n) { return (n >= 0 ? '+' : '\u2212') + Math.abs(n).toFixed(2); }
  var lines = ex.parts.map(function (x) {
- return el('div', null, el('span', { text: (labels[x.term] || x.term) + ': ' + (x.term === 'chg' ? x.value.toFixed(1) + '%' : x.value.toFixed(2)) + ' \u00d7 ' + x.coef.toFixed(2) }), el('b', { class: 'num', text: s2(x.part) }));
+ return el('div', null, el('span', { text: (labels[x.term] || x.term) + ': ' + (x.term === 'chg' ? x.value.toFixed(1) + '%' : x.value.toFixed(2)) + ' \u00d7 ' + x.coef.toFixed(3) }), el('b', { class: 'num', text: s2(x.part) }));
  });
  lines.push(el('div', null, el('span', { text: 'constant' }), el('b', { class: 'num', text: s2(ex.constant) })));
  var out = [el('p', { class: 'mini-h', text: 'Where the odds come from, term by term' }), el('div', { class: 'equation' }, lines),
@@ -362,7 +364,7 @@ function detailAside() {
  var refit = refitBySlug[row.slug];
  var capital = M.capitalFor(row);
  var hold = M.holdDaysFor(row.age_days);
- var hours = (hold / 7) * (row.farm_minutes_per_week / 60);
+ var hours = planHours(row);
  var breakEven = (row.farm_cash_cost_usd / Math.max(1e-9, row.launch_odds_12m * row.value_if_launches_usd * (capital / row.tvl_usd))) * 100;
  var dm = DATA.model;
  var gNow = Math.min(dm.growth_cap, Math.max(dm.growth_floor, row.change_7d === null ? 0 : row.change_7d));
@@ -376,7 +378,7 @@ function detailAside() {
  el('div', { class: 'detail-head' }, el('div', null,
   el('span', { class: 'brand-name', text: 'Rank ' + row.rank + ' of ' + DATA.board_size + ' \u00b7 selected row' }),
   el('h2', { id: 'detail-title', text: row.name }),
-  el('p', { class: 'sub', text: (row.category || 'Other') + ' on ' + (row.chains[0] ? row.chains.join(', ') : 'an unnamed chain') }))));
+  el('p', { class: 'sub', text: (row.category || 'Other') + ' on ' + (row.chains[0] ? row.chains.map(chainName).join(', ') : 'an unnamed chain') }))));
  if (row.chain_native) {
  aside.appendChild(el('p', { class: 'caution', html: '<b>Chain-native name.</b> This protocol carries its own chain\u2019s name and runs nowhere else. If a token ever comes, it may be the chain\u2019s own launch rather than this product\u2019s \u2014 and no model on this page can tell the two apart.' }));
  }

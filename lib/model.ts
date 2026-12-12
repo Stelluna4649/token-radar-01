@@ -1332,9 +1332,12 @@ export function stepText(step: FarmStep): string {
   return s;
 }
 
-/** The first chain a protocol names, or a neutral phrase. */
+/** Chain names as readers know them: the snapshot's 'Binance' label is the BNB Chain. */
+const CHAIN_DISPLAY: Record<string, string> = { Binance: 'BNB Chain' };
+
+/** The first chain a protocol names, under the name readers know it by, or a neutral phrase. */
 function chainOf(p: SnapshotProtocol): string {
-  return p.chains.length > 0 ? p.chains[0]! : 'its main chain';
+  return p.chains.length > 0 ? (CHAIN_DISPLAY[p.chains[0]!] ?? p.chains[0]!) : 'its main chain';
 }
 
 /** How much capital one farm position needs, from the protocol's own TVL. */
@@ -1357,7 +1360,9 @@ function holdDaysFor(age: number | null): number {
 function actionFor(p: SnapshotProtocol, capital: number, chain: string): string {
   const c = (p.category ?? '').toLowerCase();
   const name = p.name;
+  if (c.includes('basis')) return `Deposit $${capital} of USDC as margin on ${name} and open the basis trade, long the spot asset and short the same size as a perpetual, and keep both legs open.`;
   if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Supply $${capital} of USDC to ${name} on ${chain} and keep the position open.`;
+  if (c.includes('index')) return `Deposit $${capital} into the ${name} index on ${chain} and keep the shares.`;
   if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm')) return `Provide $${capital} of liquidity to ${name}'s main pool on ${chain} and keep the position open.`;
   if (c.includes('bridge')) return `Bridge $${capital} of USDC to ${chain} through ${name} and use the bridged funds in its app.`;
   if (c.includes('staking') || c.includes('restak')) return `Stake $${capital} of the chain's staking asset through ${name} and keep the receipt.`;
@@ -1368,6 +1373,35 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
   if (c.includes('rwa')) return `Mint $${capital} of the protocol's yield asset on ${chain} and hold it.`;
   if (c.includes('insurance')) return `Buy $${capital} of cover from ${name} on ${chain} and keep the policy.`;
   return `Deposit $${capital} of USDC into ${name} on ${chain} and keep the position open.`;
+}
+
+/** The one weekly qualifying action, named for what the protocol's own category actually does. */
+function weeklyActionFor(p: SnapshotProtocol, chain: string): string {
+  const c = (p.category ?? '').toLowerCase();
+  const name = p.name;
+  const stem = 'Make one qualifying action each week: ';
+  if (c.includes('basis')) return `${stem}top up the margin on ${name} and check the basis trade's two legs, long spot and short perpetual, still offset.`;
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `${stem}supply a small top-up of USDC to your lending position on ${name}.`;
+  if (c.includes('index')) return `${stem}deposit a small top-up into the ${name} index.`;
+  if (c.includes('dex')) return `${stem}make one swap through ${name}'s main pool on ${chain}.`;
+  if (c.includes('yield aggregator')) return `${stem}deposit a small top-up into your ${name} vault.`;
+  if (c.includes('yield')) return `${stem}deposit a small top-up into your ${name} position.`;
+  if (c.includes('leveraged farm')) return `${stem}add a small amount of margin to the leveraged position on ${name}.`;
+  if (c.includes('bridge')) return `${stem}bridge a small amount through ${name}, in either direction.`;
+  if (c.includes('staking') || c.includes('restak')) return `${stem}stake a small top-up through ${name}.`;
+  if (c.includes('perpetual') || c.includes('derivative')) return `${stem}open or adjust one small hedge on ${name}.`;
+  if (c.includes('prediction')) return `${stem}place one small market position on ${name}.`;
+  if (c.includes('curator') || c.includes('allocator') || c.includes('liquidity')) return `${stem}deposit a small top-up into a ${name} vault.`;
+  if (c.includes('stable')) return `${stem}mint or deposit a small amount of the stable asset through ${name}.`;
+  if (c.includes('rwa')) return `${stem}mint a small top-up of ${name}'s yield asset on ${chain}.`;
+  if (c.includes('insurance')) return `${stem}check the cover from ${name} is still in force, and extend it if it has lapsed.`;
+  if (c.includes('governance')) return `${stem}cast one vote on an open ${name} proposal.`;
+  if (c.includes('payment')) return `${stem}make one small payment through ${name}.`;
+  if (c.includes('card')) return `${stem}make one purchase on the ${name} card.`;
+  if (c.includes('otc')) return `${stem}place one small trade on ${name}.`;
+  if (c.includes('farm')) return `${stem}deposit a small top-up into your ${name} farm.`;
+  if (c === 'chain') return `${stem}make one transaction of your own on ${name}, a transfer or a swap in its own app.`;
+  return `${stem}add a small top-up to your position on ${name}.`;
 }
 
 /**
@@ -1391,7 +1425,7 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
       time: '15 minutes to set up',
     },
     {
-      text: `Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.`,
+      text: weeklyActionFor(p, chain),
       cost: 'about $2 of gas a week',
       time: '10 minutes a week',
     },
