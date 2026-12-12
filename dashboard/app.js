@@ -4,7 +4,7 @@ var DATA = window.RADAR;
 if (!DATA) return;
 var M = window.RADAR_MODEL || null;
 var app = document.getElementById('board');
-var state = { q: '', category: 'all', chain: 'all', verdict: 'all', ticket: 25000, share: 3, sort: 'implied', dir: -1, selected: DATA.rows[0].slug };
+var state = { q: '', category: 'all', chain: 'all', verdict: 'all', ticket: 25000, share: 5, sort: 'implied', dir: -1, selected: DATA.rows[0].slug };
 var WL = new Set(DATA.watchlist || []);
 var REFIT = null;
 var refitBySlug = {};
@@ -80,7 +80,7 @@ if (state.q) params.set('q', state.q);
 if (state.category !== 'all') params.set('category', state.category);
 if (state.verdict !== 'all') params.set('verdict', state.verdict);
 if (state.ticket !== 25000) params.set('ticket', state.ticket);
-if (state.share !== 3) params.set('share', state.share);
+if (state.share !== 5) params.set('share', state.share);
 if (state.selected) params.set('p', state.selected);
 var next = params.toString();
 window.history.replaceState(null, '', next ? '#' + next : window.location.pathname + window.location.search);
@@ -127,7 +127,7 @@ return el('div', { class: 'kpi' }, el('b', { class: 'kpi-num num', text: value }
 }
 return el('section', { class: 'cover' },
 el('h1', { text: DATA.board_size + ' pre-token protocols, ranked by expected launch value' }),
-el('p', { class: 'cover-sub', text: 'No-token protocols, excluding wrapped, staked or bridged products of traded tokens. Value is fitted here from TVL, 7-day growth and years with no token, weighted by 12-month launch odds — a ranking signal, not a price target.' }),      el('div', { class: 'kpis' },
+el('p', { class: 'cover-sub', text: 'No-token protocols, excluding wrapped/staked/bridged products of traded tokens. Value fitted here from TVL, 7-day growth and years with no token, weighted by 12-month launch odds — a ranking signal, not a price target.' }),      el('div', { class: 'kpis' },
  kpi(w.wf_median_factor + 'x', 'WF median miss', 'fit before ' + w.split_at + '; blind on ' + w.comps + ' later listings (CV ' + v.cv_median_factor + 'x)'),
  kpi(o.cv_auc, 'odds AUC (CV)', o.n + ' known-age protocols; folds never saw them'),
  kpi(o.cv_brier, 'Brier (CV)', 'vs ' + o.cv_base_brier + ' base rate (' + Math.round(o.base_rate * 1000) / 10 + '% launched)'),
@@ -162,7 +162,7 @@ for (var i = 1; i < byRank.length; i++) if (byRank[i].implied_value_usd > byRank
 var kept = DATA.odds.ablation.filter(function (a) { return a.kept; }).length;
 function item(ok, text) { return el('span', { class: 'check-item' }, el('b', { class: ok ? 'check-ok' : 'check-bad', text: ok ? '✓' : '✗' }), ' ' + text); }
 return el('div', { class: 'integrity', role: 'status' },
-item(check.ok, check.exact + '/' + check.n + ' rows refitted at load, matching board.json (model.mjs); no row picked by name — category/name-pattern screening; inputs TVL, growth, age, category, chains, family'),
+item(check.ok, check.exact + '/' + check.n + ' rows refitted at load = board.json (model.mjs); no row picked by name — category/name-pattern screening; inputs TVL, growth, age, category, chains, family'),
 item(expectedOk === DATA.rows.length, 'implied = if-launches × 12m odds, rounded'),
 item(monotone, 'implied value never rises as rank falls'),
 item(u.ranked + u.has_token + u.excluded === u.total, 'all ' + u.total + ' protocols accounted for'),
@@ -204,17 +204,17 @@ function chainName(c) { return c === 'Binance' ? 'BNB Chain' : c; }
 function carryFor(deposit, age) { return deposit * M.carryRate * M.holdDaysFor(age) / 365; }
 function dropAt(r, deposit, share) { return r.launch_odds_12m * r.value_if_launches_usd * (share / 100) * (deposit / (r.tvl_usd + deposit)); }
 function netAt(r, deposit, share) { return dropAt(r, deposit, share) - r.farm_cash_cost_usd - carryFor(deposit, r.age_days); }
-// Scenario repricing; $25K/3% = board.json's verdict.
+// Scenario repricing; $25K/5% = board.json's verdict.
 function verdictAt(r, ticket, share) {
 if (ticket === undefined) ticket = state.ticket;
 if (share === undefined) share = state.share;
-if (ticket === 25000 && share === 3) return r.verdict;
+if (ticket === 25000 && share === 5) return r.verdict;
 if (netAt(r, ticket, share) > 0) return 'FARM';
 return dropAt(r, ticket, share) > r.farm_cash_cost_usd ? 'MARGINAL' : 'WAIT';
 }
 function farmCount(ticket) { return DATA.rows.filter(function (r) { return verdictAt(r, ticket, state.share) === 'FARM'; }).length; }
 function reasonAt(r) {
-if (state.ticket === 25000 && state.share === 3) return r.verdict_reason;
+if (state.ticket === 25000 && state.share === 5) return r.verdict_reason;
 var hold = M.holdDaysFor(r.age_days), drop = dropAt(r, state.ticket, state.share), carry = carryFor(state.ticket, r.age_days), net = drop - r.farm_cash_cost_usd - carry;
 var head = 'On the $' + state.ticket.toLocaleString('en-US') + ' ticket held ' + hold + ' days, the modelled drop at a ' + state.share + '% set-aside is $' + Math.round(drop) + ' in expectation (' + Math.round(r.launch_odds_12m * 100) + '% odds)';
 if (net > 0) return head + ', clearing $' + r.farm_cash_cost_usd + ' gas and $' + Math.round(carry) + ' carry with $' + Math.round(net) + ' to spare.';
@@ -227,7 +227,7 @@ var hours = planHours(r);
 if (!(hours > 0)) return null;
 return netAt(r, state.ticket, state.share) / hours;
 }
-function fmt2(n) { var a = Math.abs(n); return a >= 1000 ? (n < 0 ? '-' : '') + fmtUsd(a) : (n < 0 ? '-$' : '$') + a.toFixed(2); }
+function fmt2(n) { var a = Math.abs(n); return a >= 10000 ? (n < 0 ? '-' : '') + fmtUsd(a) : (n < 0 ? '-$' : '$') + a.toFixed(2); }
 function miniT(head, rows) {
 return el('table', { class: 'mini-t' },
 el('thead', null, el('tr', null, head.map(function (h) { return el('th', { scope: 'col', text: h }); }))),
@@ -258,7 +258,7 @@ var matrix = miniT(['Share \\ deposit'].concat(deps.map(function (d) { return (d
 return [
 el('p', { class: 'mini-h', text: 'The plan, at risk' }), risk,
 el('p', { class: 'mini-h', text: 'Sensitivity — net by ticket and share' }), matrix,
-sub('Selected ticket ($' + capital.toLocaleString('en-US') + ', plan hold, one qualifying action a week); Ticket/Drop share chips reprice the board. Drop = expected share of launch value at the set-aside, pro-rata to TVL, odds-weighted; net deducts gas + 4%/yr carry; highlighted cell = selected case ($25K/3% is board.json’s verdict). FARM by ticket at ' + state.share + '%: $5K → ' + farmCount(5000) + ' · $25K → ' + farmCount(25000) + ' · $100K → ' + farmCount(100000) + '.')
+sub('Selected ticket ($' + capital.toLocaleString('en-US') + ', plan hold, weekly action); chips reprice the board. Drop = expected set-aside share, pro-rata to TVL, odds-weighted; net less gas + 4%/yr carry; highlighted = selected case ($25K/5% = board.json). FARM by ticket at ' + state.share + '%: $5K → ' + farmCount(5000) + ' · $25K → ' + farmCount(25000) + ' · $100K → ' + farmCount(100000) + '.')
 ];
 }
 function boardTable() {
@@ -308,7 +308,7 @@ tbody.appendChild(tr);
 });
 return el('div', { class: 'panel' }, summary,
 el('div', { class: 'table-wrap' }, el('table', null,
- el('caption', { class: 'sub', text: 'Strongest expected value first; watchlist badged; select a row for model + farm plan. Net/hour: selected $' + state.ticket / 1000 + 'K ticket at ' + state.share + '% set-aside, pro-rata to TVL, odds-weighted, less gas and 4%/yr carry. FARM clears gas+carry; MARGINAL, gas alone; WAIT, neither.' }),
+ el('caption', { class: 'sub', text: 'Strongest expected value first; watchlist badged; select a row for detail. Net/hour: selected $' + state.ticket / 1000 + 'K ticket at ' + state.share + '% set-aside, pro-rata to TVL, odds-weighted, less gas and 4%/yr carry. FARM clears gas+carry; MARGINAL, gas alone; WAIT, neither. 5% is the standard set-aside: past airdrops often allocated roughly 5–15% of supply to users/community, so 5% is the low end and the 3% chip the stricter case.' }),
  el('thead', null, el('tr', null,
  sortHeader('implied', 'Rank'), sortHeader('name', 'Protocol'), sortHeader('tvl', 'TVL'), sortHeader('growth', '7d'), sortHeader('age', 'Age'),
  sortHeader('implied', 'Implied value'), sortHeader('odds', '12m odds'), sortHeader('expected', 'If launches'),
@@ -331,7 +331,7 @@ el('div', { class: 'model-grid' },
  term('Years with no token', 'maturity ' + m.maturity_floor + '×→' + (m.maturity_floor + m.maturity_range).toFixed(2) + '× over ' + m.maturity_days + 'd; unknown age = ' + m.unknown_age_days + 'd', 'kept', 't-kept'),
  term('Category offset', 'median gap, shrunk k=' + m.shrink_k + '; to category, not price', 'kept', 't-kept'),
  term('Flat median multiple', 'TVL cap $' + Math.round(DATA.value_flat.cap_usd / 1e6) + 'M: CV ' + DATA.value_flat.cv_median_factor + 'x, WF ' + DATA.value_flat.wf_median_factor + 'x vs line ' + v.cv_median_factor + 'x/' + w.wf_median_factor + 'x', 'not used', 't-dropped'),
- sub('In-sample median within ' + f.median_abs_factor + 'x (' + f.within_2x_pct + '% within 2x); ' + v.folds + '-fold miss ' + v.cv_median_factor + 'x; walk-forward ' + w.wf_median_factor + 'x (' + w.train + ' before ' + w.split_at + ', ' + w.comps + ' later; all-comps was 3.11x).')
+ sub('In-sample median within ' + f.median_abs_factor + 'x (' + f.within_2x_pct + '% within 2x); ' + v.folds + '-fold miss ' + v.cv_median_factor + 'x; walk-forward ' + w.wf_median_factor + 'x overall (' + w.train + ' before ' + w.split_at + ', ' + w.comps + ' later; clean ' + w.wf_clean_factor + 'x/' + w.wf_clean_n + ', derivative ' + w.wf_derivative_factor + 'x/' + w.wf_derivative_n + '; all-comps was 3.11x).')
  ]),
  panel('Token odds — term by term', [
  term('ln(age since listing)', 'base: years with no token', 'the base', 't-fit'),
@@ -342,15 +342,15 @@ el('div', { class: 'model-grid' },
  ]),
  el('div', { class: 'stack' },
  panel('Range honesty — the bands, measured', [
-  sub('Bands calibrated on blind errors: each of the ' + DATA.bands_coverage.n + ' traded tokens priced by a fit that never saw it (out of fold, log spread ' + DATA.bootstrap.residual_sd + '), replayed ' + DATA.bootstrap.iterations + ' times per row.'),
-  sub('Nested check (calibrate in-fold, test held-out): ' + DATA.bands_coverage.p25_75_pct + '% of real caps inside P25–P75 (exact 50%), ' + DATA.bands_coverage.p10_90_pct + '% inside P10–P90 (exact 80%).')
+  sub('Bands calibrated on blind errors: each of ' + DATA.bands_coverage.n + ' traded tokens priced by a fit that never saw it (out of fold, log spread ' + DATA.bootstrap.residual_sd + '), replayed ' + DATA.bootstrap.iterations + '×/row.'),
+  sub('Nested check (calibrate in-fold, test held-out): ' + DATA.bands_coverage.p25_75_pct + '% of caps in P25–P75 (exact 50%), ' + DATA.bands_coverage.p10_90_pct + '% in P10–P90 (exact 80%).')
  ]),
  panel('Token odds — checked against the record', [
   el('p', { class: 'mini-h', text: 'The record behind the odds' }),
-  sub('By years run: ' + o.record_buckets.map(function (b) { return b.label + ' ' + Math.round(b.share * 100) + '%/' + b.n; }).join(' · ') + '. Brand already records a token → ' + Math.round(o.family_record.share_with * 100) + '% of ' + o.family_record.n_with + ', vs ' + Math.round(o.family_record.share_without * 100) + '% of the rest — strongest launch fact.'),
+  sub('By years run: ' + o.record_buckets.map(function (b) { return b.label + ' ' + Math.round(b.share * 100) + '%/' + b.n; }).join(' · ') + '. Brand already records a token → ' + Math.round(o.family_record.share_with * 100) + '% of ' + o.family_record.n_with + ', vs ' + Math.round(o.family_record.share_without * 100) + '% of the rest — strongest fact.'),
   el('p', { class: 'mini-h', text: 'Calibration, out of fold' }),
   sub(o.n + ' protocols, out of fold, predicted→launched: ' + o.calibration.map(function (c) { return Math.round(c.mean_pred * 100) + '%→' + Math.round(c.actual * 100) + '%'; }).join(' · ') + '. Widest misses overpredict: 53%→42%, 30%→19% where verdicts are decided.'),
-  sub('Blend AUC ' + o.cv_auc + ', Brier ' + o.cv_brier + ' vs base ' + o.cv_base_brier + ' (logistic ' + o.logistic_cv_auc + '/' + o.logistic_cv_brier + '); cohort ' + o.cohort_cv_auc + '/' + o.cohort_cv_brier + '; no family/chain 0.749/0.2035, 0.736/0.2100. 24m lost (' + o.horizon_check.mse_24m + ' vs 12m ' + o.horizon_check.mse_12m + '); odds conditional (F(age+365)−F(age))/(1−F(age)).')
+  sub('Blend AUC ' + o.cv_auc + ', Brier ' + o.cv_brier + ' vs base ' + o.cv_base_brier + ' (logistic ' + o.logistic_cv_auc + '/' + o.logistic_cv_brier + '); cohort ' + o.cohort_cv_auc + '/' + o.cohort_cv_brier + '; no family/chain 0.749/0.2035, 0.736/0.2100. 24m lost (' + o.horizon_check.mse_24m + ' vs 12m ' + o.horizon_check.mse_12m + '); odds = (F(age+365)−F(age))/(1−F(age)).')
  ]))
 )
 );
@@ -370,12 +370,12 @@ return el('div', null, el('span', { text: (labels[x.term] || x.term) + ': ' + (x
 });
 lines.push(el('div', null, el('span', { text: 'constant' }), num('b', s2(ex.constant))));
 var out = [el('p', { class: 'mini-h', text: 'Where the odds come from, term by term' }), el('div', { class: 'equation' }, lines),
-sub('The parts sum to the fitted log-odds: the logistic reads ' + Math.round(ex.logistic * 100) + '%, the age-cohort curve ' + Math.round(ex.band * 100) + '%, blended ' + Math.round((1 - DATA.odds.blend_band_weight) * 100) + '/' + Math.round(DATA.odds.blend_band_weight * 100) + ' to ' + Math.round(ex.blended * 100) + '% launched by now. One year on, the same sum gives ' + Math.round(ex.blendedNext * 100) + '%, and the 12-month odds are the step between: (' + Math.round(ex.blendedNext * 100) + ' − ' + Math.round(ex.blended * 100) + ') / (100 − ' + Math.round(ex.blended * 100) + '). Computed on the unrounded shares — the percents in the formula are rounded.')];
+sub('Parts sum to the fitted log-odds: logistic ' + Math.round(ex.logistic * 100) + '%, age-cohort curve ' + Math.round(ex.band * 100) + '%, blended ' + Math.round((1 - DATA.odds.blend_band_weight) * 100) + '/' + Math.round(DATA.odds.blend_band_weight * 100) + ' to ' + Math.round(ex.blended * 100) + '% launched by now. One year on: ' + Math.round(ex.blendedNext * 100) + '%; 12-month odds are the step: (' + Math.round(ex.blendedNext * 100) + ' − ' + Math.round(ex.blended * 100) + ') / (100 − ' + Math.round(ex.blended * 100) + '), on unrounded shares.')];
 var pts = ex.curve.map(function (c) { return (14 + (c[0] / 3650) * 272).toFixed(1) + ',' + (104 - c[1] * 92).toFixed(1); }).join(' ');
 var cx = Math.min(286, 14 + (age / 3650) * 272), cy = 104 - ex.blended * 92;
 out.push(el('p', { class: 'mini-h', text: 'The launch curve, if nothing else changes' }));
 out.push(el('div', { class: 'curve', html: '<svg viewBox="0 0 300 118" role="img" aria-label="Launched-by curve against age"><line x1="14" y1="104" x2="286" y2="104" class="ax"/><line x1="14" y1="12" x2="14" y2="104" class="ax"/><polyline points="' + pts + '" class="cl"/><circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="4.5" class="pt"/><text x="14" y="116" class="tx">listed</text><text x="246" y="116" class="tx">10 years on</text><text x="17" y="20" class="tx">launched by</text></svg>' }));
-out.push(sub('Blended launched share by age for this row’s own record — the ring is today; the 12-month odds are the curve’s next step, above.'));
+out.push(sub('Blended launched share by age for this row — ring = today; 12-month odds are the next step, above.'));
 return out;
 }
 function selectedRow() { return DATA.rows.filter(function (r) { return r.slug === state.selected; })[0] || DATA.rows[0]; }
@@ -394,7 +394,7 @@ var hold = M.holdDaysFor(row.age_days);
 var hours = planHours(row);
 var carry = carryFor(capital, row.age_days);
 var breakEven = ((row.farm_cash_cost_usd + carry) / Math.max(1e-9, row.launch_odds_12m * row.value_if_launches_usd * (capital / (row.tvl_usd + capital)))) * 100;
-var dm = DATA.model;
+var dm = DATA.model, w = DATA.value_walkforward;
 var gNow = Math.min(dm.growth_cap, Math.max(dm.growth_floor, row.change_7d === null ? 0 : row.change_7d));
 var gHot = Math.min(dm.growth_cap, gNow + 30);
 var gRatio = (1 + (gHot / 100) * dm.growth_weight) / (1 + (gNow / 100) * dm.growth_weight);
@@ -422,14 +422,14 @@ eq([
  ['Value if it launches', fmtUsd(row.value_if_launches_usd)],
  ['Effective multiple (if-launches / TVL)', Number(row.effective_multiple).toFixed(4) + 'x']
 ]),
-sub('Priced as if it traded like the ' + DATA.fit.comps + ' clean comparables, adjusted by category offset, growth and maturity.'),
-sub('Model ' + DATA.model_version + ' scores every protocol and runs on this page — the refit priced this row at ' + (refit ? fmtUsd(refit.value_if_launches_usd) : 'n/a') + (refit && refit.value_if_launches_usd === row.value_if_launches_usd ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.')),
+sub('Priced as if it traded like the ' + DATA.fit.comps + ' clean comparables, adjusted by category offset, growth and maturity. Walk-forward miss ' + w.wf_median_factor + 'x overall (clean ' + w.wf_clean_factor + 'x/' + w.wf_clean_n + ', derivative ' + w.wf_derivative_factor + 'x/' + w.wf_derivative_n + ').'),
+sub('Model ' + DATA.model_version + ' runs on this page — refit priced this row at ' + (refit ? fmtUsd(refit.value_if_launches_usd) : 'n/a') + (refit && refit.value_if_launches_usd === row.value_if_launches_usd ? ', as board.json carries.' : ', differing from the board: stale data.')),
 sub(moves),
-sub('Tested, not used: ' + DATA.odds.ablation.filter(function (a) { return !a.kept; }).map(function (a) { return (({ ln_tvl: 'ln(TVL)', chain_any_share: 'any-chain token share' })[a.term] || a.term) + ' (Brier ' + a.slug_brier + ' random, ' + a.cohort_brier + ' cohort)'; }).join('; ') + ' — each failed one ablation test, so neither moves this row’s odds.')
+sub('Tested, not used: ' + DATA.odds.ablation.filter(function (a) { return !a.kept; }).map(function (a) { return (({ ln_tvl: 'ln(TVL)', chain_any_share: 'any-chain token share' })[a.term] || a.term) + ' (Brier ' + a.slug_brier + ' random, ' + a.cohort_brier + ' cohort)'; }).join('; ') + ' — each failed one ablation test; neither moves the odds.')
 ));
 aside.appendChild(sec('Nearest traded comparables',
 near.map(function (c) { return el('p', { class: 'sub' }, el('b', { text: c.name }), ' — TVL ' + fmtUsd(c.tvl_usd) + ' · trades at ' + fmtUsd(c.mcap_usd) + ' · blind price ' + fmtUsd(c.mcap_usd / c.loo_factor) + ' (real ×' + c.loo_factor + ')'); }),
-sub('The five of the ' + DATA.fit.comps + ' clean comparables nearest this row’s TVL — real, named, trading. Each was priced blind leave-one-out: the factor is real cap over blind price, the test this row’s price has not yet had.')
+sub('Five of the ' + DATA.fit.comps + ' clean comparables nearest this row’s TVL — real, named, trading, each priced blind leave-one-out: factor = real cap / blind price.')
 ));
 aside.appendChild(sec('Launch odds, uncertainty and verdict',
 eq([
@@ -447,11 +447,11 @@ eq([
 ]),
 contribBlock(row),
 sub(reasonAt(row)),
-sub('Bands replay the model’s blind-pricing errors (out of fold) ' + DATA.bootstrap.iterations + ' times; odds are the blended model below (AUC ' + DATA.odds.cv_auc + ', Brier ' + DATA.odds.cv_brier + '), steady-state assumed.'),
+sub('Bands replay blind-pricing errors (out of fold) ' + DATA.bootstrap.iterations + ' times; odds blended below (AUC ' + DATA.odds.cv_auc + ', Brier ' + DATA.odds.cv_brier + '), steady-state assumed.'),
 sub(breakEven >= 100
- ? 'Break-even: no share of a launch’s value covers gas and carry at the ' + fmtUsd(capital) + ' ticket — break-even computes to ' + Math.round(breakEven) + '% of the whole value, pro-rata to TVL. A cheap option on the launch, not an income trade.'
- : 'Break-even: at the ' + fmtUsd(capital) + ' ticket, a drop share of ' + breakEven.toFixed(1) + '% of the launch’s value, pro-rata to TVL, covers gas and carry in expectation. Most launches set aside nothing; the number prices the assumption, not hopes it.'),
-sub('At a 1% / 3% / 5% set-aside of launch value, pro-rata to TVL, the expected share is ' + [1, 3, 5].map(function (s) { return fmt2(row.launch_odds_12m * row.value_if_launches_usd * (s / 100) * (capital / (row.tvl_usd + capital))); }).join(' / ') + ', against ' + fmtUsd(row.farm_cash_cost_usd) + ' of gas and ' + fmt2(carry) + ' of T-bill carry.'),
+ ? 'Break-even: no share covers gas+carry at the ' + fmtUsd(capital) + ' ticket — it computes to ' + Math.round(breakEven) + '% of whole value, pro-rata to TVL. A cheap option, not income.'
+ : 'Break-even: at the ' + fmtUsd(capital) + ' ticket, a ' + breakEven.toFixed(1) + '% drop share, pro-rata to TVL, covers gas+carry in expectation. Most launches set aside nothing; this prices the assumption.'),
+sub('Expected share at 1% / 3% / 5% set-aside, pro-rata to TVL: ' + [1, 3, 5].map(function (s) { return fmt2(row.launch_odds_12m * row.value_if_launches_usd * (s / 100) * (capital / (row.tvl_usd + capital))); }).join(' / ') + ', against ' + fmtUsd(row.farm_cash_cost_usd) + ' of gas and ' + fmt2(carry) + ' of T-bill carry.'),
 planTables(row, capital, hours)
 ));
 aside.appendChild(sec('Farm plan — 9 steps, costed and timed',

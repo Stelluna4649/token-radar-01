@@ -258,7 +258,7 @@ export interface RadarData {
   /** The value model scored out of sample: 5-fold cross-validation over the traded protocols. */
   value_validation: { folds: number; comps: number; cv_median_factor: number; cv_within_2x_pct: number; cv_within_3x_pct: number };
   /** The value model scored forward in time: fitted on the earlier half of listings, priced against the later half. */
-  value_walkforward: { split_at: string; train: number; comps: number; wf_median_factor: number; wf_within_2x_pct: number; wf_within_3x_pct: number };
+  value_walkforward: { split_at: string; train: number; comps: number; wf_median_factor: number; wf_within_2x_pct: number; wf_within_3x_pct: number; wf_clean_factor: number; wf_clean_n: number; wf_derivative_factor: number; wf_derivative_n: number };
   /** The launch-odds model and its cross-validated scores, against the base rate's own Brier. */
   odds: { n: number; base_rate: number; folds: number; cv_auc: number; cv_brier: number; cv_base_brier: number; kept_terms: string[]; ablation: { term: string; slug_brier: number; cohort_brier: number; kept: boolean }[]; blend_band_weight: number; logistic_cv_auc: number; logistic_cv_brier: number; km_cv_auc: number; km_cv_brier: number; cohort_cv_auc: number; cohort_cv_brier: number; horizon_check: { mse_12m: number; mse_24m: number }; calibration: { n: number; mean_pred: number; actual: number }[]; record_buckets: { label: string; n: number; share: number }[]; family_record: { n_with: number; share_with: number; share_without: number } };
   /** The flat rival to the value model (one median multiple, TVL capped), scored on the same two tests. */
@@ -480,7 +480,7 @@ export function valueCrossValidation(snapshot: Snapshot, model: ModelConstants =
  * the clean fit passes it at a 2.47x median miss, where the all-comps fit radar-3 used managed
  * 3.11x on the same split.
  */
-export function walkForwardValidation(snapshot: Snapshot, model: ModelConstants = MODEL): { split_at: string; train: number; comps: number; wf_median_factor: number; wf_within_2x_pct: number; wf_within_3x_pct: number } {
+export function walkForwardValidation(snapshot: Snapshot, model: ModelConstants = MODEL): { split_at: string; train: number; comps: number; wf_median_factor: number; wf_within_2x_pct: number; wf_within_3x_pct: number; wf_clean_factor: number; wf_clean_n: number; wf_derivative_factor: number; wf_derivative_n: number } {
   const dated = snapshot.protocols
     .filter((p) => p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0 && p.listed_at !== null)
     .sort((a, b) => (a.listed_at! < b.listed_at! ? -1 : a.listed_at! > b.listed_at! ? 1 : a.slug < b.slug ? -1 : 1));
@@ -494,13 +494,22 @@ export function walkForwardValidation(snapshot: Snapshot, model: ModelConstants 
     return Math.abs(Math.log(predicted / p.mcap_usd!));
   });
   const within = (factor: number): number => Math.round((factors.filter((r) => r <= Math.log(factor)).length / factors.length) * 1000) / 10;
+  // The same test split by kind: the clean comparables the fit is built to price, and the
+  // derivative products it deliberately never learns from. Both printed beside the whole.
+  const cleanFactors = test.filter(isCleanComp).map((p) => factors[test.indexOf(p)]!);
+  const derivativeFactors = test.filter((p) => !isCleanComp(p)).map((p) => factors[test.indexOf(p)]!);
+  const medFactor = (fs: number[]): number => (fs.length === 0 ? 0 : Math.round(Math.exp(median(fs)) * 100) / 100);
   return {
     split_at: dated[cut]!.listed_at!,
     train: train.length,
     comps: test.length,
-    wf_median_factor: Math.round(Math.exp(median(factors)) * 100) / 100,
+    wf_median_factor: medFactor(factors),
     wf_within_2x_pct: within(2),
     wf_within_3x_pct: within(3),
+    wf_clean_factor: medFactor(cleanFactors),
+    wf_clean_n: cleanFactors.length,
+    wf_derivative_factor: medFactor(derivativeFactors),
+    wf_derivative_n: derivativeFactors.length,
   };
 }
 
@@ -1396,8 +1405,11 @@ export const PLAN_DEPOSIT_USD = 25_000;
 const PLAN_DEPOSIT_TEXT = '25,000';
 /** The T-bill carry charged on the ticket while it sits in the position, per year. */
 export const CARRY_RATE = 0.04;
-/** The middle set-aside case the verdict is graded at: 3% of the launch's value. */
-export const PLAN_SET_ASIDE = 0.03;
+/** The standard set-aside the verdict is graded at: 5% of the launch's value. Past airdrops
+ * have often allocated on the order of 5-15% of supply to users and community, so 5% is the
+ * low, conservative end of that range as a standard case; the dashboard's 3% chip reruns the
+ * stricter case and 1% the near-nothing one. */
+export const PLAN_SET_ASIDE = 0.05;
 
 /** How long to hold, from the protocol's age: younger protocols get a longer qualifying window. */
 function holdDaysFor(age: number | null): number {
@@ -1558,7 +1570,7 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
 }
 
 /**
- * A row's farm verdict, priced on the standard ticket: the expected share of a 3% set-aside
+ * A row's farm verdict, priced on the standard ticket: the expected share of a 5% set-aside
  * of the launch's value, paid pro-rata to TVL supplied and weighted by the 12-month odds,
  * against the plan's gas (the wallet's first transaction, the position's gas, and the weekly
  * action's gas over the hold) and the T-bill carry on the ticket. FARM clears gas and carry,
@@ -1573,7 +1585,7 @@ export function farmVerdict(p: SnapshotProtocol, age: number | null, odds: numbe
   const drop = (odds * valueIfLaunches * PLAN_SET_ASIDE * PLAN_DEPOSIT_USD) / (p.tvl_usd + PLAN_DEPOSIT_USD);
   const net = drop - cash - carry;
   const pct = Math.round(odds * 100);
-  const head = `On the $${PLAN_DEPOSIT_TEXT} ticket held ${hold} days, the modelled drop at a 3% set-aside is $${Math.round(drop)} in expectation (${pct}% odds)`;
+  const head = `On the $${PLAN_DEPOSIT_TEXT} ticket held ${hold} days, the modelled drop at a 5% set-aside is $${Math.round(drop)} in expectation (${pct}% odds)`;
   if (net > 0) {
     return {
       verdict: 'FARM',
